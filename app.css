@@ -1,8 +1,17 @@
 /* Handover: calm, monochrome, one signal colour.
    Look: white page, warm grey header band, near-black text, hairline lists with chevrons, square controls.
-   One filled black button per screen. Red only for "needs action now"; green only for "done".
+   One filled black button per screen. Red only for "needs action now"; everything else is ink and grey.
    Type: Cabin (bundled). Sizes 28 / 26 / 20 / 19 / 17; nothing is under 17.
-   Spacing: 4 8 12 16 24 32 48. Motion: one move per sheet or toast (220-300 ms), none when reduced motion is on. */
+   Spacing: 4 8 12 16 24 32 48.
+   Motion: explains where something came from or confirms a tap; never decoration. Only transform and opacity move.
+   Every duration comes from these tokens (app.js reads them too, so there is one set):
+     --dur-press 100ms  linear       press-in on buttons, rows and options (release uses --dur); Done button fill
+     --dur-fast  150ms  --ease-out   fades: changed counts, new rows, a finished row fading away, toast text swap, Done fold contents
+     --dur       220ms  --ease-out   screen enter, rows closing a gap, toast in, strike-through on a ticked job;
+                        --ease-in    sheet, scrim and toast out
+     --dur-slow  300ms  --ease-out   sheet and scrim in, progress bar, the outline on a restored row fading
+     --hold      600ms  (no motion)  a ticked row stays put this long before it moves; tap again to cancel
+   Prefers reduced motion: nothing moves and nothing waits. Changes are instant; app.js skips its scripted motion and the hold. */
 
 @font-face {
   font-family: Cabin;
@@ -14,6 +23,7 @@
 
 :root {
   color-scheme: light;
+
   --page: #fff;
   --band: #eae8e6;
   --ink: #191919;
@@ -21,10 +31,9 @@
   --line: #e1e1e1;
   --red: #b42318;
   --red-tint: #fdecea;
-  --green: #067a2f;
   --amber: #8a4500;
   --scrim: rgb(25 25 25 / 50%);
-  --font: Cabin, "Gill Sans", "Gill Sans MT", Calibri, system-ui, -apple-system, sans-serif;
+  --font: "Cabin", "Gill Sans", "Gill Sans MT", "Calibri", system-ui, -apple-system, sans-serif;
   --top: env(safe-area-inset-top, 0px);
   --bottom: env(safe-area-inset-bottom, 0px);
   --left: env(safe-area-inset-left, 0px);
@@ -33,6 +42,9 @@
   --dur-slow: 300ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --ease-in: cubic-bezier(.4, 0, 1, 1);
+  --dur-press: 100ms;
+  --dur-fast: 150ms;
+  --hold: 600ms;
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -68,9 +80,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--top)
 
 /* Buttons: square, quiet. One filled black per screen. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; font-size: 17px; font-weight: 600; text-align: center; background: var(--page); box-shadow: inset 0 0 0 1.5px var(--ink); transition: transform var(--dur) var(--ease-out); }
-.btn:active { transform: scale(.97); transition-duration: 90ms; }
+.btn:active { transform: scale(.98); transition-duration: var(--dur-press); }
 .btn.primary { background: var(--ink); color: #fff; box-shadow: none; font-weight: 700; }
-.btn.go { color: var(--green); box-shadow: inset 0 0 0 2px var(--green); min-width: 88px; }
+.btn.go { box-shadow: inset 0 0 0 2px var(--ink); min-width: 88px; }
 .btn.wide { width: 100%; }
 .btn.big { min-height: 56px; font-size: 19px; }
 
@@ -90,6 +102,19 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--top)
 .minor .row { min-height: 56px; }
 .minor .row b { font-size: 17px; font-weight: 600; }
 
+/* Service lead: always the first row on Home, so people learn where to look */
+.row.lead { margin: 8px 24px 0; width: calc(100% - 48px); min-height: 72px; border-bottom: 1.5px solid var(--line); }
+.row.lead b { font-size: 19px; }
+.row.lead + .list { margin-top: 0; border-top: 0; }
+.issue .go-to { display: block; margin-top: 8px; font-weight: 700; }
+.sum.rota li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-left: 16px; }
+.rota .num { min-width: 8em; }
+.rota .by { flex: 1; margin-top: 0; color: var(--ink); }
+.rota li.now { font-weight: 700; box-shadow: inset 4px 0 0 var(--ink); }
+
+/* Practice sign-in */
+.intro { margin: 24px 24px 0; font-size: 20px; font-weight: 600; line-height: 1.35; }
+
 /* People: a colour dot always sits beside the name, never alone */
 .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--c, var(--soft)); flex: none; vertical-align: -1px; margin-right: 8px; }
 .by { display: flex; align-items: center; margin-top: 4px; font-size: 17px; color: var(--soft); }
@@ -98,7 +123,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--top)
 .progress { display: flex; align-items: center; gap: 16px; margin: 16px 24px 0; }
 .progress b { font-size: 19px; font-weight: 700; white-space: nowrap; }
 .bar { flex: 1; height: 6px; background: var(--line); overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--green); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur) var(--ease-out); }
+.bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform var(--dur-slow) var(--ease-out); }
+
 details.done { margin: 0 24px; border-bottom: 1.5px solid var(--line); }
 details.done summary { display: flex; align-items: center; justify-content: space-between; min-height: 64px; font-size: 19px; font-weight: 600; color: var(--soft); cursor: pointer; list-style: none; }
 details.done summary::-webkit-details-marker { display: none; }
@@ -111,6 +137,8 @@ details.done .row b { color: var(--soft); font-weight: 600; }
 .seg { display: inline-grid; grid-template-columns: 1fr 1fr; flex: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .seg button { min-width: 64px; min-height: 48px; padding: 0 12px; font-size: 17px; font-weight: 600; text-align: center; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+.row .state { flex: none; min-width: 64px; font-size: 17px; font-weight: 600; text-align: center; }
 
 /* Floor issues */
 .issue { padding: 16px 0; }
@@ -161,11 +189,18 @@ textarea { display: block; width: 100%; min-height: 104px; padding: 12px 16px; b
 .err { color: var(--red); font-weight: 700; }
 .warn.on, .err.on { display: block; }
 .actions { display: grid; gap: 12px; margin-top: 24px; }
-.swatches { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+
+/* Sheet buttons stay in view at the bottom of a long sheet, like Home's dock */
+.sheet .actions { position: sticky; bottom: calc(-24px - var(--bottom)); margin: 24px -24px calc(-24px - var(--bottom)); padding: 12px 24px calc(12px + var(--bottom)); background: var(--page); border-top: 1.5px solid var(--line); }
+.sheet .actions.pair { grid-template-columns: 2fr 3fr; }
+#sheet { scroll-padding-bottom: calc(96px + var(--bottom)); box-shadow: 0 32px 0 var(--page); /* covers the gap when the sheet is pulled up */ }
+.swatches { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 24px; }
 .swatch { aspect-ratio: 1; min-height: 48px; border-radius: 50%; background: var(--c); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--page), 0 0 0 6px var(--ink); }
 .sum { margin: 8px 0 0; padding: 0; list-style: none; border-top: 1.5px solid var(--line); }
 .sum li { padding: 12px 0; border-bottom: 1.5px solid var(--line); font-size: 17px; }
+.sum li.urgent { padding-left: 12px; box-shadow: inset 4px 0 0 var(--red); }
+.sum li.urgent b { color: var(--red); }
 
 /* Toast */
 .toast { position: fixed; inset: auto 12px calc(88px + var(--bottom)); z-index: 70; display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; background: var(--ink); color: #fff; transform: translateY(16px); opacity: 0; visibility: hidden; transition: transform var(--dur) var(--ease-in), opacity var(--dur) var(--ease-in), visibility 0s var(--dur); }
@@ -174,5 +209,51 @@ textarea { display: block; width: 100%; min-height: 104px; padding: 12px 16px; b
 .toast .btn { background: var(--ink); color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }
 .toast .btn:focus-visible { outline-color: #fff; }
 
+/* Motion and feel. Rules here only add motion; the one layout change is the toast's min-height (no jump when Undo goes).
+   Press: instant feedback under the finger (iOS needs the touchstart listener in app.js for :active). */
+button.row, details.done summary { position: relative; }
+button.row::after, details.done summary::after { content: ""; position: absolute; inset: 0 -12px; background: var(--ink); opacity: 0; pointer-events: none; transition: opacity var(--dur) var(--ease-out); }
+.row.urgent::after { inset: 0; }
+button.row:active::after, details.done summary:active::after { opacity: .06; transition-duration: var(--dur-press); }
+.opt, .swatch, .seg button { transition: transform var(--dur) var(--ease-out); }
+.opt:active, .swatch:active, .seg button:active { transform: scale(.98); transition-duration: var(--dur-press); }
+.band .back { transition: opacity var(--dur) var(--ease-out); }
+.band .back:active { opacity: .6; transition-duration: var(--dur-press); }
+
+/* Ticked job or sorted issue: the button fills, the text is struck through, the row holds still (--hold), then leaves */
+.btn.ticked { background: var(--ink); color: #fff; box-shadow: none; transition: transform var(--dur) var(--ease-out), background-color var(--dur-press) linear, color var(--dur-press) linear; }
+.btn.go.ticked { position: relative; }
+.btn.go.ticked::before { content: "✓"; position: absolute; left: 6px; }
+.ticked-row .txt b, .ticked-row > p { text-decoration-line: line-through; text-decoration-thickness: 2px; animation: strike var(--dur) var(--ease-out); }
+.ticked-row.still .txt b, .ticked-row.still > p, .ghost .txt b, .ghost > p { animation: none; }
+
+@keyframes strike { from { text-decoration-color: transparent; } }
+
+/* A row that has just left stays behind as a "ghost" under the list and fades while the rows below close the gap */
+:where(#view .list > li, #view details.done, #view .progress, #view .empty) { background: var(--page); }
+:root li.ghost { position: absolute; top: var(--gy); left: var(--gx); z-index: -1; width: var(--gw); margin: 0; list-style: none; pointer-events: none; }
+
+/* After Undo or Put back: the row comes back with a 2px outline that fades after --hold */
+li.restored { position: relative; }
+li.restored::after { content: ""; position: absolute; inset: 0 -8px; box-shadow: inset 0 0 0 2px var(--ink); pointer-events: none; animation: fade-out var(--dur-slow) var(--ease-in) var(--hold) forwards; }
+
+@keyframes fade-out { to { opacity: 0; } }
+
+/* Done fold: contents fade down into place when opened by a tap (no height animation) */
+details.done.opening[open] .list { animation: fold-in var(--dur-fast) var(--ease-out); }
+
+@keyframes fold-in { from { opacity: 0; transform: translateY(-8px); } }
+
+/* Sheet: follows the finger on the grab bar; a flick closes it on an ease-out so it keeps its speed */
+.scrim.drag { transition: none; }
+.sheet.flick, .scrim.flick { transition: transform var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out), visibility 0s var(--dur); }
+
+/* Toast: same height with or without Undo, so replacing one never jumps */
+#toast { min-height: 56px; }
+
+/* A sheet opening clears the toast at once rather than fading it on top of the sheet */
+.sheet.on ~ .toast:not(.on) { transition: none; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; } }
+
 @media (min-width: 600px) { .app, .dock { max-width: 560px; margin-inline: auto; } .dock { left: 50%; transform: translateX(-50%); width: 100%; } }
