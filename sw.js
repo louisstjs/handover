@@ -2,9 +2,9 @@
 /* Keeps this app's own files so it opens with no signal.
    Only the files listed here are ever stored: never anything typed into the app, never another site's files. */
 const PREFIX = 'handover-';
-const CACHE = PREFIX + 'v4'; /* change on every release so phones take the new files together */
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'fonts/cabin.woff2',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+const CACHE = PREFIX + 'v5'; /* change on every release so phones take the new files together */
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'cabin.woff2',
+  'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 const KEEP = new Set(FILES.map((f) => new URL(f, self.registration.scope).href));
 
 self.addEventListener('install', (e) => {
