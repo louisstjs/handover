@@ -13,6 +13,9 @@ const COLOURS = ['#2563eb', '#059669', '#db2777', '#7c3aed', '#ca8a04', '#ea580c
 const COLOUR_NAMES = ['Blue', 'Green', 'Pink', 'Purple', 'Mustard', 'Orange', 'Teal', 'Lime', 'Red', 'Grey'];
 const SEVS = ['High', 'Medium', 'Low'];
 const ROLES = { TL: 'Team leader', TM: 'Team manager', Partner: 'Partner' };
+/* Service lead: each hour one team leader or manager on the floor is the person to go to. Practice rota runs 7am to 10pm. */
+const OPEN_H = 7;
+const CLOSE_H = 22;
 const ICON = {
   board: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   todo: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 2 2 3-3M3 12l2 2 3-3"/>',
@@ -41,6 +44,16 @@ const SECTIONS = {
 };
 /* A nudge, not a filter: it asks once before saving text that looks like health information. */
 const HEALTH = /\b(sick\w*|ill|illness\w*|unwell|poorly|stress\w*|hospital\w*|a&e|doctor\w*|gp|nurse|pregnan\w*|maternity|miscarr\w*|migraine\w*|covid|flu|virus|surgery|surgeries|mental|anxi\w*|depress\w*|panic|injur\w*|medic\w*|period\w*|cancer|chemo\w*|bereave\w*|funeral|therap\w*|counsell\w*|disab\w*|dentist|fit note)\b/i;
+
+/* One entry per floor per hour, taking turns through that floor's team leaders and managers */
+function rota(leads) {
+  const r = {};
+  for (const [floor, ids] of Object.entries(leads)) {
+    r[floor] = [];
+    for (let h = OPEN_H; h < CLOSE_H; h++) r[floor].push({ h, by: ids[(h - OPEN_H) % ids.length] });
+  }
+  return r;
+}
 
 function seed() {
   const P = (id, name, role, floor, team, c, status) => ({ id, name, role, floor, team, c: COLOURS[c], status });
@@ -81,15 +94,18 @@ function seed() {
     ],
     issues: [
       { id: 'i1', floor: '2', team: 'Linens', type: 'hazard', where: 'By the towel wall', text: 'Wet floor from a leaking display vase. Sign is out.', by: 'p2', at: at(8, 20), open: true, sev: 'High' },
-      { id: 'i2', floor: '2', team: '', type: 'recall', where: 'Cookshop and Linens', text: 'Electric blanket, one batch. Take off sale, ask your TL for the list.', by: 'p5', at: at(7, 50), open: true, sev: 'High' },
+      { id: 'i2', floor: '2', team: '', type: 'recall', where: 'Cookshop and Linens', text: 'Electric blanket, one batch. Take off sale, ask your team leader for the list.', by: 'p5', at: at(7, 50), open: true, sev: 'High' },
       { id: 'i3', floor: '2', team: '', type: 'inspection', where: 'Whole floor', text: 'Fire door check at 2pm. Keep exits clear.', by: 'p5', at: at(7, 55), open: true, sev: 'Medium' },
       { id: 'i4', floor: '2', team: 'Linens', type: 'move', where: 'Linens to Cookshop', text: 'Grace helping Cookshop 12–2.', by: 'p1', at: at(8, 5), open: true, sev: 'Low' },
       { id: 'i5', floor: '1', team: 'Haberdashery', type: 'hazard', where: 'Workshop doorway', text: 'Loose carpet edge. Taped, maintenance called.', by: 'p8', at: at(8, 15), open: true, sev: 'Medium' },
     ],
+    rota: rota({ g: ['p12'], 1: ['p8'], 2: ['p5', 'p1', 'p7'], 3: ['p14'] }),
   };
 }
 
 let S = seed();
+/* Practice sign-in: you pick a made-up person. No names, passwords or codes are asked for, and nothing is kept. */
+let signedIn = false;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const svg = (k, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
@@ -101,6 +117,13 @@ const scopeName = () => `${floorName(S.floor)} · ${S.team || 'All teams'}`;
 const time = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const dot = (p) => `<span class="dot" data-c="${esc(p.c)}" aria-hidden="true"></span>`;
 const by = (id, extra) => { const p = person(id); return `<span class="by">${dot(p)}${esc(p.name)}${extra ? ' · ' + esc(extra) : ''}</span>`; };
+const clock = (h) => `${h % 12 || 12}${h < 12 || h === 24 ? 'am' : 'pm'}`;
+const leadNow = () => { const h = new Date().getHours(); return (S.rota[S.floor] || []).find((x) => x.h === h) || null; };
+const leadName = (l) => `${esc(person(l.by).name)}${l.by === S.me ? ' (you)' : ''}`;
+const leadLine = () => { const l = leadNow(); return l ? `Service lead until ${clock(l.h + 1)}: ${dot(person(l.by))}${leadName(l)}` : 'No service lead now'; };
+const tellLead = (l) => (l.by === S.me ? 'You are the service lead.' : `Tell ${dot(person(l.by))}${esc(person(l.by).name)}, service lead.`);
+/* Who may mark whom: Partners only themselves; team leaders and managers anyone on their own floor */
+const canMark = (p) => p.id === S.me || (['TL', 'TM'].includes(me().role) && p.floor === me().floor);
 const inScope = (x) => x.floor === S.floor && (!x.team || !S.team || x.team === S.team);
 const isUrgent = (i) => i.open && i.sev === 'High' && (i.type === 'hazard' || i.type === 'recall');
 const uid = () => Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('');
@@ -124,8 +147,14 @@ function scoped() {
 
 /* ---------- Screens ---------- */
 
+function bandSignIn() {
+  return `<h1 id="title" tabindex="-1">Handover</h1>`;
+}
+function signInView() {
+  return '<p class="intro">In the real app you’ll sign in with your work account.</p><p class="help">This practice version lets you pick a made-up team leader or manager instead.</p>';
+}
 function bandHome() {
-  return `<p class="kicker">Handover</p><div class="line"><h1 id="title" tabindex="-1">${esc(scopeName())}</h1><button class="btn" type="button" id="changeBtn">Change</button></div>`;
+  return `<p class="kicker">Handover</p><div class="line"><h1 id="title" tabindex="-1">${esc(scopeName())}</h1><button class="btn" type="button" id="changeBtn" aria-label="Change floor or team">Change</button></div>`;
 }
 function bandSection(sec) {
   return `<button class="back" type="button" data-go="home">${svg('back')}Home</button><div class="line"><h1 id="title" tabindex="-1">${sec.title}</h1><span class="where">${esc(scopeName())}</span></div>`;
@@ -139,11 +168,13 @@ function homeView(d) {
     ['who', d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'],
     ['issues', d.issues.length ? `${d.issues.length} open` : 'None open'],
   ];
+  const l = leadNow();
+  const lead = `<button class="row lead" type="button" id="leadBtn"><span class="txt"><b>${leadLine()}</b><small>${!l ? `Next lead from ${clock(OPEN_H)}. Tap for the rota.` : l.by === S.me ? 'Others tell you first. Tap for the rota.' : 'Tell them first if something is urgent. Tap for the rota.'}</small></span>${svg('chev', 'i chev')}</button>`;
   const urgent = d.urgent.length
-    ? `<button class="row urgent" type="button" data-go="issues">${svg('issue')}<span class="txt"><b>${d.urgent.length === 1 ? '1 needs action now' : `${d.urgent.length} need action now`}</b><small>${d.urgent.slice(0, 2).map((i) => `${TYPES[i.type].label} · ${esc(i.where)}`).join('<br>')}${d.urgent.length > 2 ? `<br>and ${d.urgent.length - 2} more` : ''}</small></span>${svg('chev', 'i chev')}</button>`
+    ? `<button class="row urgent" type="button" data-go="issues">${svg('issue')}<span class="txt"><b>${plural(d.urgent.length, 'issue needs', 'issues need')} action now</b><small>${d.urgent.slice(0, 2).map((i) => `${TYPES[i.type].label} · ${esc(i.where)}`).join('<br>')}${d.urgent.length > 2 ? `<br>and ${d.urgent.length - 2} more` : ''}${l ? `<br>${tellLead(l)}` : ''}</small></span>${svg('chev', 'i chev')}</button>`
     : '';
-  return `${urgent}<ul class="list">${rows.map(([k, line]) => `<li><button class="row" type="button" data-go="${k}">${svg(SECTIONS[k].icon)}<span class="txt"><b>${SECTIONS[k].title}</b><small>${line}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul>
-  <ul class="list minor"><li><button class="row" type="button" id="meBtn">${dot(me())}<span class="txt"><b>You: ${esc(me().name)}</b></span>${svg('chev', 'i chev')}</button></li><li><button class="row" type="button" id="resetBtn"><span class="txt"><b>Reset practice data</b></span></button></li></ul>`;
+  return `${lead}${urgent}<ul class="list">${rows.map(([k, line]) => `<li><button class="row" type="button" data-go="${k}">${svg(SECTIONS[k].icon)}<span class="txt"><b>${SECTIONS[k].title}</b><small>${line}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul>
+  <ul class="list minor"><li><button class="row" type="button" id="meBtn">${dot(me())}<span class="txt"><b>Your colour</b><small>${esc(me().name)} · ${ROLES[me().role]}</small></span>${svg('chev', 'i chev')}</button></li><li><button class="row" type="button" id="resetBtn"><span class="txt"><b>Reset practice data</b><small>Puts back the made-up examples</small></span></button></li><li><button class="row" type="button" id="signOutBtn"><span class="txt"><b>Sign out</b><small>Also clears the practice data</small></span></button></li></ul>`;
 }
 
 function boardView(d) {
@@ -157,7 +188,7 @@ function todoView(d) {
   const head = d.todos.length ? `<div class="progress"><b class="num">${d.done.length} of ${d.todos.length} done</b><span class="bar" aria-hidden="true"><i data-p="${share}"></i></span></div>` : '';
   const open = d.open.length
     ? `<ul class="list">${d.open.map((t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.by)}</span><button class="btn go" type="button" data-done="${t.id}" aria-label="Done: ${esc(t.text)}">Done</button></li>`).join('')}</ul>`
-    : `<p class="empty">${d.todos.length ? 'No jobs left. Nice work.' : 'No jobs yet.'}</p>`;
+    : `<p class="empty">${d.todos.length ? 'No jobs left.' : 'No jobs yet.'}</p>`;
   const done = d.done.length
     ? `<details class="done" id="doneGrp"${S.doneOpen ? ' open' : ''}><summary>Done today (${d.done.length})${svg('chev', 'i chev')}</summary><ul class="list">${d.done.map((t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.done.by, `done at ${time(t.done.at)}`)}</span><button class="btn" type="button" data-undone="${t.id}" aria-label="Put back: ${esc(t.text)}">Put back</button></li>`).join('')}</ul></details>`
     : '';
@@ -165,14 +196,18 @@ function todoView(d) {
 }
 
 function whoView(d) {
+  const sw = (p) => canMark(p)
+    ? `<span class="seg" role="group" aria-label="${esc(p.name)}"><button type="button" data-in="${p.id}" aria-pressed="${p.status === 'in'}">In</button><button type="button" data-out="${p.id}" aria-pressed="${p.status === 'out'}">Out</button></span>`
+    : `<span class="state">${p.status === 'in' ? 'In' : 'Out'}</span>`;
+  const note = d.people.some((p) => !canMark(p)) ? `<p class="help">${me().role === 'Partner' ? 'You can mark only yourself in or out.' : `You can only mark people on the ${esc(floorName(me().floor))}.`}</p>` : '';
   return d.people.length
-    ? `<ul class="list">${d.people.map((p) => `<li class="row"><span class="txt"><b>${dot(p)}${esc(p.name)}</b><small>${ROLES[p.role]} · ${esc(p.team)}</small></span><span class="seg" role="group" aria-label="${esc(p.name)}"><button type="button" data-in="${p.id}" aria-pressed="${p.status === 'in'}">In</button><button type="button" data-out="${p.id}" aria-pressed="${p.status === 'out'}">Out</button></span></li>`).join('')}</ul>`
+    ? `${note}<ul class="list">${d.people.map((p) => `<li class="row"><span class="txt"><b>${dot(p)}${esc(p.name)}${p.id === S.me ? ' (you)' : ''}</b><small>${ROLES[p.role]} · ${esc(p.team)}</small></span>${sw(p)}</li>`).join('')}</ul>`
     : '<p class="empty">No one added for this team yet.</p>';
 }
 
 function issuesView(d) {
   return d.issues.length
-    ? `<ul class="list">${d.issues.map((i) => { const T = TYPES[i.type]; return `<li class="issue${isUrgent(i) ? ' urgent' : ''}"><div class="top"><span class="kind">${svg(T.icon)}${T.label}</span><span class="sev">${i.sev}</span><span class="place">${esc(i.where)}</span></div><p>${esc(i.text)}</p><div class="foot">${by(i.by, time(i.at))}<button class="btn" type="button" data-sort="${i.id}">Mark sorted</button></div></li>`; }).join('')}</ul>`
+    ? `<ul class="list">${d.issues.map((i) => { const T = TYPES[i.type]; const l = isUrgent(i) && leadNow(); return `<li class="issue${isUrgent(i) ? ' urgent' : ''}"><div class="top"><span class="kind">${svg(T.icon)}${T.label}</span><span class="sev">${i.sev}</span><span class="place">${esc(i.where)}</span></div><p>${esc(i.text)}</p>${l ? `<span class="go-to">${tellLead(l)}</span>` : ''}<div class="foot">${by(i.by, time(i.at))}<button class="btn" type="button" data-sort="${i.id}">Mark sorted</button></div></li>`; }).join('')}</ul>`
     : '<p class="empty">No issues on this floor. Spot one? Tap Add issue.</p>';
 }
 
@@ -192,15 +227,19 @@ const refocus = (key) => { const el = key && document.querySelector(key); (el ||
 function render() {
   const had = document.activeElement;
   const key = onScreen(had) ? focusKey(had) || '#title' : null;
+  const m = motionBefore();
   const d = scoped();
-  const sec = SECTIONS[S.view];
-  $('band').innerHTML = sec ? bandSection(sec) : bandHome();
-  $('view').innerHTML = sec ? `<p class="help">${sec.help}</p>${VIEWS[S.view](d)}` : homeView(d);
-  $('dock').innerHTML = !sec
+  const sec = signedIn && SECTIONS[S.view];
+  $('band').innerHTML = !signedIn ? bandSignIn() : sec ? bandSection(sec) : bandHome();
+  $('view').innerHTML = !signedIn ? signInView() : sec ? `<p class="help">${sec.help}</p>${VIEWS[S.view](d)}` : homeView(d);
+  $('dock').innerHTML = !signedIn
+    ? '<button class="btn primary" type="button" id="signInBtn">Sign in (practice)</button>'
+    : !sec
     ? '<button class="btn add" type="button" data-add="pick">+ Add</button><button class="btn primary" type="button" id="handBtn">Hand over</button>'
     : sec.add ? `<button class="btn primary" type="button" data-add="${sec.add}">+ Add ${sec.add}</button>` : '';
   paint(document);
   if (key && !had.isConnected) refocus(key);
+  motionAfter(m);
 }
 
 /* Screens and sheets use in-app history, so Android's back button closes a sheet or returns Home
@@ -208,11 +247,13 @@ function render() {
 const hist = () => history.state || {};
 function go(view, { push = true } = {}) {
   if (view === S.view) return;
+  flushHold();
   S.view = view;
   if (push) history.pushState({ view }, '');
   render();
   window.scrollTo(0, 0);
   $('title').focus({ preventScroll: true });
+  screenIn(view === 'home' ? -1 : 1);
 }
 window.addEventListener('popstate', () => {
   if (sheetOpen()) closeSheet({ fromHistory: true });
@@ -230,6 +271,7 @@ function toast(text, undo) {
   requestAnimationFrame(() => { $('toastText').textContent = text; });
   undoFn = undo || null;
   $('undoBtn').hidden = !undo;
+  if ($('toast').classList.contains('on')) toastSwap();
   $('toast').classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 8000);
@@ -250,6 +292,7 @@ $('undoBtn').addEventListener('click', () => {
 const snap = () => structuredClone(S);
 /* Every change can be undone once. Undo keeps you on the screen you are on. */
 function change(fn, msg) {
+  if (holdFirst(fn, msg)) return;
   const before = snap();
   fn();
   render();
@@ -262,6 +305,7 @@ let returnKey = null;
 let pending = null;
 const sheetOpen = () => $('sheet').classList.contains('on');
 function openSheet(html) {
+  flushHold();
   if (!sheetOpen()) {
     returnKey = focusKey(document.activeElement);
     history.pushState({ view: S.view, sheet: true }, '');
@@ -297,20 +341,60 @@ $('sheet').inert = true;
 $('scrim').addEventListener('click', () => closeSheet());
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 $('sheet').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
-/* Swipe the sheet down by its handle to close it */
+/* Swipe the sheet down by its handle to close it. The sheet follows the finger and the scrim fades in step;
+   pulling up gives a little and springs back. Let go past a third of the way (120px at most), or flick down, and it closes. */
 {
-  let y0 = null;
   const sh = $('sheet');
-  $('grab').addEventListener('pointerdown', (e) => { y0 = e.clientY; sh.classList.add('drag'); $('grab').setPointerCapture(e.pointerId); });
-  $('grab').addEventListener('pointermove', (e) => { if (y0 !== null) sh.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
-  const end = (e) => { if (y0 === null) return; const dy = e.clientY - y0; y0 = null; sh.classList.remove('drag'); sh.style.transform = ''; if (dy > 80) closeSheet(); };
-  $('grab').addEventListener('pointerup', end);
-  $('grab').addEventListener('pointercancel', end);
+  const sc = $('scrim');
+  const grab = $('grab');
+  let drag = null;
+  const follow = () => {
+    drag.raf = 0;
+    sh.style.setProperty('transform', `translateY(${drag.y}px)`);
+    sc.style.setProperty('opacity', String(Math.max(0, 1 - drag.y / drag.h)));
+  };
+  grab.addEventListener('pointerdown', (e) => {
+    if (!sheetOpen() || drag) return;
+    drag = { y0: e.clientY, y: 0, h: sh.offsetHeight || 1, raf: 0, trail: [[e.clientY, e.timeStamp]] };
+    sh.classList.add('drag');
+    sc.classList.add('drag');
+    grab.setPointerCapture(e.pointerId);
+  });
+  grab.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y0;
+    drag.y = dy >= 0 ? dy : -16 * (1 - Math.exp(dy / 48));
+    drag.trail.push([e.clientY, e.timeStamp]);
+    if (drag.trail.length > 6) drag.trail.shift();
+    if (!drag.raf) drag.raf = requestAnimationFrame(follow);
+  });
+  const end = (e) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    cancelAnimationFrame(d.raf);
+    /* Speed over the last 100ms, in px per ms (down is positive) */
+    const recent = d.trail.filter(([, t]) => e.timeStamp - t < 100);
+    const [y1, t1] = recent[0] || [e.clientY, e.timeStamp];
+    const v = (e.clientY - y1) / Math.max(16, e.timeStamp - t1);
+    sh.classList.remove('drag');
+    sc.classList.remove('drag');
+    sh.style.removeProperty('transform');
+    sc.style.removeProperty('opacity');
+    if (e.type !== 'pointerup' || d.y <= 0 || v < -0.1 || !(d.y > Math.min(d.h / 3, 120) || (v > 0.5 && d.y > 16))) return;
+    sh.classList.add('flick');
+    sc.classList.add('flick');
+    closeSheet();
+    setTimeout(() => { sh.classList.remove('flick'); sc.classList.remove('flick'); }, ms('--dur-slow'));
+  };
+  grab.addEventListener('pointerup', end);
+  grab.addEventListener('pointercancel', end);
 }
 
 const pressGroup = (el) => { for (const b of el.parentElement.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed', String(b === el)); };
-const textField = (label, example, what) => `<label class="lbl" for="f-text">${label}</label><textarea id="f-text" placeholder="${example}" spellcheck="false" autocomplete="off" aria-describedby="f-prompt"></textarea><p class="prompt" id="f-prompt">Never write why someone is off or moved, or anything about health.</p><p class="warn" id="f-warn">This may be health information. Remove it, or tap Save again to keep it without names.</p><p class="err" id="f-err">Please type what the ${what} is.</p><p class="sr" id="f-live" aria-live="assertive"></p>`;
-const saveRow = (label = 'Save') => `<div class="actions"><button class="btn primary wide big" type="button" id="f-save">${label}</button><button class="btn wide big" type="button" data-close>Cancel</button></div>`;
+const textField = (label, example, what) => `<label class="lbl" for="f-text">${label}</label><textarea id="f-text" placeholder="${example}" spellcheck="false" autocomplete="off" aria-describedby="f-prompt"></textarea><p class="prompt" id="f-prompt">Never write why someone is off or moved, or anything about health.</p><p class="warn" id="f-warn">This may be health information. Take it out, or take out any names and tap Save again.</p><p class="err" id="f-err">Please type what the ${what} is.</p><p class="sr" id="f-live" aria-live="assertive"></p>`;
+/* Cancel left, main action right: the same order as Home's dock, and in thumb reach */
+const saveRow = (label = 'Save') => `<div class="actions pair"><button class="btn wide big" type="button" data-close>Cancel</button><button class="btn primary wide big" type="button" id="f-save">${label}</button></div>`;
 function readText(onOk) {
   if (!sheetOpen()) return;
   const ta = $('f-text');
@@ -368,7 +452,7 @@ function issueSheet() {
   const areas = [S.team ? `${S.team} area` : floorName(S.floor), 'Stockroom', 'Fitting rooms', 'Escalator', 'Tills'];
   let where = areas[0];
   const sevs = () => SEVS.map((x) => `<button class="opt" type="button" data-sev="${x}" aria-pressed="${x === sev}">${x}</button>`).join('');
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add an issue</h2><p class="help">${esc(scopeName())}</p><span class="lbl">What kind?</span><div class="opts" id="o-type">${TYPE_ORDER.map((k) => `<button class="opt" type="button" data-type="${k}" aria-pressed="${k === type}">${TYPES[k].label}</button>`).join('')}</div><span class="lbl">Where?</span><div class="opts" id="o-where">${areas.map((a, n) => `<button class="opt" type="button" data-where="${n}" aria-pressed="${n === 0}">${esc(a)}</button>`).join('')}</div><span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>${textField('What is it?', 'e.g. Spill by the towel wall', 'issue')}${saveRow()}`);
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add an issue</h2><p class="help">For ${esc(scopeName())}.</p><span class="lbl">What kind?</span><div class="opts" id="o-type">${TYPE_ORDER.map((k) => `<button class="opt" type="button" data-type="${k}" aria-pressed="${k === type}">${TYPES[k].label}</button>`).join('')}</div><span class="lbl">Where?</span><div class="opts" id="o-where">${areas.map((a, n) => `<button class="opt" type="button" data-where="${n}" aria-pressed="${n === 0}">${esc(a)}</button>`).join('')}</div><span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>${textField('What is it?', 'e.g. Spill by the towel wall', 'issue')}${saveRow()}`);
   $('o-type').addEventListener('click', (e) => { const b = e.target.closest('[data-type]'); if (b) { type = b.dataset.type; pressGroup(b); if (!sevTouched) { sev = type === 'hazard' ? 'High' : 'Medium'; $('o-sev').innerHTML = sevs(); } } });
   $('o-where').addEventListener('click', (e) => { const b = e.target.closest('[data-where]'); if (b) { where = areas[Number(b.dataset.where)]; pressGroup(b); } });
   $('o-sev').addEventListener('click', (e) => { const b = e.target.closest('[data-sev]'); if (b) { sev = b.dataset.sev; sevTouched = true; pressGroup(b); } });
@@ -387,7 +471,7 @@ function jobSheet() {
 }
 
 function messageSheet() {
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add a message</h2><p class="help">For the Bridge board: ${esc(scopeName())}.</p>${textField('Message', 'e.g. Delivery at 11, two to the dock', 'message')}${saveRow()}`);
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add a message</h2><p class="help">For the Bridge board, ${esc(scopeName())}.</p>${textField('Message', 'e.g. Delivery at 11, two to the dock', 'message')}${saveRow()}`);
   onSave(() => readText((v) => {
     change(() => S.board.unshift({ id: uid(), floor: S.floor, team: S.team, text: v, by: S.me, at: Date.now() }), 'Message added.');
     closeSheet({ next: 'board' });
@@ -403,10 +487,35 @@ function meSheet() {
   onSave(() => { closeSheet(); if (c !== me().c) change(() => { person(S.me).c = c; }, 'Your colour is updated.'); });
 }
 
+/* Pick who you are: only team leaders and managers take part in the pilot */
+function signInSheet() {
+  const leads = S.people.filter((p) => p.role === 'TL' || p.role === 'TM');
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Who are you today?</h2><p class="help">Practice only. Everyone here is made up.</p><ul class="list" id="o-me">${leads.map((p, n) => `<li><button class="row" type="button" data-me="${p.id}"${n ? '' : ' data-first'}>${dot(p)}<span class="txt"><b>${esc(p.name)}</b><small>${ROLES[p.role]} · ${p.role === 'TM' ? 'All teams' : esc(p.team)}, ${esc(floorName(p.floor))}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul><div class="actions"><button class="btn wide big" type="button" data-close>Cancel</button></div>`);
+  $('o-me').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-me]');
+    if (!b || !sheetOpen()) return;
+    const p = person(b.dataset.me);
+    closeSheet();
+    /* Team managers run the whole floor, so they start on All teams */
+    Object.assign(S, { me: p.id, floor: p.floor, team: p.role === 'TM' ? '' : p.team, view: 'home' });
+    signedIn = true;
+    render();
+    toast(`Signed in as ${p.name}.`);
+    $('title').focus({ preventScroll: true });
+  });
+}
+
+function rotaSheet() {
+  const h = new Date().getHours();
+  const list = S.rota[S.floor] || [];
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Service lead today</h2><p class="help">${esc(floorName(S.floor))}. Each hour one team leader or manager is the person to go to first.</p><ul class="sum rota">${list.map((x) => `<li${x.h === h ? ' class="now" aria-current="time"' : ''}><span class="num">${clock(x.h)} to ${clock(x.h + 1)}</span>${by(x.by)}${x.h === h ? '<b>Now</b>' : ''}</li>`).join('') || '<li>No rota for this floor yet.</li>'}</ul><div class="actions"><button class="btn wide big" type="button" data-close>Close</button></div>`);
+  const now = $('sheetBody').querySelector('.now');
+  if (now) now.scrollIntoView({ block: 'nearest' });
+}
+
 function summarySheet() {
   const d = scoped();
-  const out = d.people.filter((p) => p.status === 'out');
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Hand over to the next shift</h2><p class="help">${esc(scopeName())}. This is what they will see first.</p><span class="lbl">${plural(d.open.length, 'job')} still to do</span><ul class="sum">${d.open.map((t) => `<li>${esc(t.text)}</li>`).join('') || '<li>None. Nice work.</li>'}</ul><span class="lbl">${plural(d.issues.length, 'open issue')}</span><ul class="sum">${d.issues.map((i) => `<li><b>${TYPES[i.type].label}:</b> ${esc(i.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">${out.length} out today</span>${saveRow('Hand over')}`);
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Hand over to the next shift</h2><p class="help">${esc(scopeName())}. This is what they will see first.</p><span class="lbl">${plural(d.open.length, 'job')} still to do</span><ul class="sum">${d.open.map((t) => `<li>${esc(t.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">${plural(d.issues.length, 'open issue')}</span><ul class="sum">${d.issues.map((i) => `<li${isUrgent(i) ? ' class="urgent"' : ''}><b>${TYPES[i.type].label}${isUrgent(i) ? ', needs action now' : ''}:</b> ${esc(i.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">Who’s in</span><ul class="sum"><li>${d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'}</li></ul>${saveRow('Hand over')}`);
   onSave(() => { closeSheet(); toast('Handed over. Thank you. The next shift sees this first.'); });
 }
 
@@ -423,7 +532,10 @@ document.addEventListener('click', (e) => {
   if (el('#changeBtn')) { filterSheet(); return; }
   if (el('#handBtn')) { summarySheet(); return; }
   if (el('#meBtn')) { meSheet(); return; }
-  if (el('#resetBtn')) { const before = snap(); S = { ...seed(), view: S.view }; render(); toast('Practice data reset.', () => { S = before; }); return; }
+  if (el('#leadBtn')) { rotaSheet(); return; }
+  if (el('#signInBtn')) { signInSheet(); return; }
+  if (el('#signOutBtn')) { S = seed(); signedIn = false; history.replaceState({ view: 'home' }, ''); render(); toast('Signed out. Practice data cleared.'); $('title').focus({ preventScroll: true }); return; }
+  if (el('#resetBtn')) { const before = snap(); S = { ...seed(), view: S.view, me: S.me, floor: S.floor, team: S.team }; render(); toast('Practice data reset.', () => { S = before; }); return; }
   /* A quick second tap would land on the next row's button as the list redraws: ignore it */
   if (el('[data-done], [data-undone], [data-sort]')) {
     if (performance.now() < calmUntil) return;
@@ -431,18 +543,193 @@ document.addEventListener('click', (e) => {
   }
   if ((b = el('[data-done]'))) { const id = b.dataset.done; change(() => { S.todos.find((x) => x.id === id).done = { by: S.me, at: Date.now() }; }, 'Job marked done.'); return; }
   if ((b = el('[data-undone]'))) { const id = b.dataset.undone; change(() => { S.todos.find((x) => x.id === id).done = null; }, 'Job back on the list.'); return; }
-  if ((b = el('[data-in]'))) { const p = person(b.dataset.in); if (p.status !== 'in') change(() => { p.status = 'in'; }, `${p.name} marked in.`); return; }
-  if ((b = el('[data-out]'))) { const p = person(b.dataset.out); if (p.status !== 'out') change(() => { p.status = 'out'; }, `${p.name} marked out.`); return; }
+  if ((b = el('[data-in]'))) { const p = person(b.dataset.in); if (canMark(p) && p.status !== 'in') change(() => { p.status = 'in'; }, `${p.name} marked in.`); return; }
+  if ((b = el('[data-out]'))) { const p = person(b.dataset.out); if (canMark(p) && p.status !== 'out') change(() => { p.status = 'out'; }, `${p.name} marked out.`); return; }
   if ((b = el('[data-sort]'))) { const id = b.dataset.sort; change(() => { S.issues.find((x) => x.id === id).open = false; }, 'Issue marked sorted.'); }
 });
 /* Remember whether "Done today" is open across redraws */
 document.addEventListener('toggle', (e) => { if (e.target.id === 'doneGrp') S.doneOpen = e.target.open; }, true);
 
+/* ---------- Motion ----------
+   Durations and easings come from the tokens at the top of app.css. State changes at once (only Done and
+   Mark sorted wait out a short hold, see tick); motion only shows where things went.
+   With reduced motion on, none of this runs and nothing waits. */
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const still = () => calm.matches || !Element.prototype.animate;
+const tokens = new Map();
+const token = (n) => { if (!tokens.has(n)) tokens.set(n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()); return tokens.get(n); };
+const ms = (n) => parseFloat(token(n)) || 0;
+const play = (el, frames, dur, ease, delay = 0) => el.animate(frames, { duration: ms(dur), easing: token(ease) || 'linear', delay });
+const fadeIn = (el) => play(el, [{ opacity: 0 }, { opacity: 1 }], '--dur-fast', '--ease-out');
+/* iOS shows :active on touch only when the page listens for touches */
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+/* Moving between Home and a section: the new screen slides in a little from the side it lives on */
+function screenIn(dir) {
+  if (still() || getComputedStyle($('sheet')).visibility === 'visible') return;
+  const from = (x) => [{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: 'none' }];
+  play($('view'), from(16 * dir), '--dur', '--ease-out');
+  for (const el of $('band').children) play(el, from(8 * dir), '--dur', '--ease-out');
+}
+
+/* Toast replaced while showing: the text fades over instead of snapping */
+function toastSwap() { if (!still()) fadeIn($('toastText')); }
+
+/* Rows are known by what their button does and to which item, e.g. "data-done:t1" */
+const ROW_KEYS = ['data-done', 'data-undone', 'data-sort', 'data-in'];
+const COUNTS = ['.row.urgent b', '.progress b', '#doneGrp summary'];
+function keyed() {
+  const out = new Map();
+  for (const b of $('view').querySelectorAll(ROW_KEYS.map((k) => `[${k}]`).join())) {
+    const k = ROW_KEYS.find((a) => b.hasAttribute(a));
+    out.set(`${k}:${b.getAttribute(k)}`, b.closest('li'));
+  }
+  for (const sel of ['#doneGrp', '.progress', '.empty']) { const el = $('view').querySelector(sel); if (el) out.set(sel, el); }
+  return out;
+}
+const yOf = (el) => { const r = el.getBoundingClientRect(); return r.height ? r.top : null; };
+const known = (v) => v !== null && v !== undefined;
+
+let leaving = null;
+let restoring = false;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('#undoBtn, [data-undone]');
+  if (!b) return;
+  restoring = true;
+  if (b.matches('[data-undone]')) leaving = b.closest('li');
+  setTimeout(() => { restoring = false; leaving = null; });
+}, true);
+/* Done and Mark sorted: remember which button was tapped, so change() can hold before making the change */
+let tapped = null;
+document.addEventListener('click', (e) => {
+  tapped = e.target.closest('#view [data-done], #view [data-sort]');
+  if (tapped) setTimeout(() => { tapped = null; });
+}, true);
+document.addEventListener('click', (e) => {
+  const s = e.target.closest('#doneGrp summary');
+  if (s && !s.parentElement.open) s.parentElement.classList.add('opening');
+}, true);
+
+/* Before a redraw: note where every row is, so the redraw can be shown as movement */
+function motionBefore() {
+  for (const g of document.querySelectorAll('body > .ghost')) g.remove();
+  const rows = keyed();
+  const m = { view: S.view, keys: new Set(rows.keys()), counts: COUNTS.map((q) => { const el = $('view').querySelector(q); return el && el.textContent; }) };
+  if (still()) return m;
+  m.tops = new Map([...rows].map(([k, el]) => [k, yOf(el)]));
+  if (leaving && leaving.isConnected) m.leaving = { li: leaving, rect: leaving.getBoundingClientRect() };
+  const bar = $('view').querySelector('.bar i');
+  m.bar = bar && bar.dataset.p;
+  return m;
+}
+
+/* After a redraw on the same screen: rows glide from where they were, new rows fade in,
+   a row that left fades away underneath, the progress bar eases, changed counts fade over. */
+function motionAfter(m) {
+  const rows = keyed();
+  const fresh = [...rows].filter(([k]) => !m.keys.has(k)).map(([, el]) => el).filter((el) => el.tagName === 'LI');
+  const same = m.view === S.view;
+  if (same && restoring) restored(fresh);
+  if (held) holdAgain();
+  if (!same || !m.tops) return;
+  const moved = new Map();
+  for (const [k, el] of rows) {
+    const was = m.tops.get(k);
+    const now = known(was) ? yOf(el) : null;
+    if (known(now)) moved.set(el, was - now);
+  }
+  for (const [el, dy] of moved) {
+    let up = el.parentElement;
+    while (up && up !== $('view') && !moved.has(up)) up = up.parentElement;
+    const rel = dy - (moved.get(up) || 0);
+    if (Math.abs(rel) > 0.5) play(el, [{ transform: `translateY(${rel}px)` }, { transform: 'none' }], '--dur', '--ease-out');
+  }
+  if (m.keys.size) for (const el of fresh) fadeIn(el);
+  COUNTS.forEach((q, n) => { const el = $('view').querySelector(q); if (el && known(m.counts[n]) && el.textContent !== m.counts[n]) fadeIn(el); });
+  const bar = $('view').querySelector('.bar i');
+  if (bar && known(m.bar) && bar.dataset.p !== m.bar) play(bar, [{ transform: `scaleX(${m.bar})` }, { transform: `scaleX(${bar.dataset.p})` }], '--dur-slow', '--ease-out');
+  if (m.leaving && !m.leaving.li.isConnected) ghost(m.leaving);
+  leaving = null;
+}
+
+/* The row that left is put back where it was, under the list, inert and without its hooks, and fades out */
+function ghost({ li, rect }) {
+  for (const b of li.querySelectorAll('[data-done], [data-undone], [data-sort]')) for (const k of ROW_KEYS) b.removeAttribute(k);
+  li.classList.add('ghost');
+  li.inert = true;
+  li.setAttribute('aria-hidden', 'true');
+  li.style.setProperty('--gx', `${rect.left + scrollX}px`);
+  li.style.setProperty('--gy', `${rect.top + scrollY}px`);
+  li.style.setProperty('--gw', `${rect.width}px`);
+  document.body.append(li);
+  play(li, [{ opacity: 1 }, { opacity: 0 }], '--dur-fast', '--ease-out').finished.then(() => li.remove(), () => li.remove());
+}
+
+/* After Undo or Put back: bring the restored row into view and outline it once */
+function restored(list) {
+  /* Only when one row came back: after undoing a Reset or a filter change, outlining every row says nothing */
+  if (list.length !== 1) return;
+  const li = list[0];
+  li.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' });
+  li.classList.add('restored');
+  setTimeout(() => li.classList.remove('restored'), still() ? 1500 : ms('--hold') + ms('--dur-slow') + 50);
+}
+
+/* Done and Mark sorted: the button fills and the text is struck through at once. The row holds still,
+   then leaves and the change is made. Tapping the same button again during the hold cancels it.
+   Leaving the screen, opening a sheet or ticking another row finishes the hold straight away. */
+let held = null;
+function holdFirst(fn, msg) {
+  const b = tapped;
+  tapped = null;
+  if (!b) return false;
+  tick(b, () => change(fn, msg));
+  return true;
+}
+const heldBtn = () => held && $('view').querySelector(`[${held.attr}="${held.id}"]`);
+function mark(b, on, quiet) {
+  const li = b.closest('li');
+  b.classList.toggle('ticked', on);
+  li.classList.toggle('ticked-row', on);
+  li.classList.toggle('still', on && quiet);
+  if (on) b.setAttribute('aria-pressed', 'true'); else b.removeAttribute('aria-pressed');
+}
+function tick(b, commit) {
+  const attr = b.hasAttribute('data-done') ? 'data-done' : 'data-sort';
+  const id = b.getAttribute(attr);
+  if (held && held.attr === attr && held.id === id) { const live = heldBtn(); if (live) mark(live, false); clearTimeout(held.timer); held = null; return; }
+  if (attr === 'data-done' && navigator.vibrate && !calm.matches) navigator.vibrate(10);
+  if (still()) { commit(); return; }
+  flushHold();
+  const live = $('view').querySelector(`[${attr}="${id}"]`);
+  if (!live) return;
+  held = { attr, id, commit, timer: setTimeout(flushHold, ms('--dur') + ms('--hold')) };
+  mark(live, true, false);
+}
+function flushHold() {
+  if (!held) return;
+  const h = held;
+  held = null;
+  clearTimeout(h.timer);
+  const live = $('view').querySelector(`[${h.attr}="${h.id}"]`);
+  leaving = live && live.closest('li');
+  h.commit();
+  leaving = null;
+  /* The list moves now, not at the tap: ignore a tap that lands on the row that slides under the finger */
+  calmUntil = performance.now() + 400;
+}
+/* A redraw during the hold (say, In/Out or Undo of something else) keeps the ticked look; if the row has gone, the hold is dropped */
+function holdAgain() {
+  const b = heldBtn();
+  if (b) mark(b, true, true); else { clearTimeout(held.timer); held = null; }
+}
+
 /* ---------- Start ---------- */
 
-/* After a reload, stay on the screen you were on (sheets start closed) */
-S.view = SECTIONS[hist().view] ? hist().view : 'home';
-history.replaceState({ view: S.view }, '');
+/* Every start, reload included, begins at sign-in: nothing is kept between visits. Sign-in is the root screen. */
+S.view = 'home';
+history.replaceState({ view: 'home' }, '');
 render();
 
 /* Install hint: only in a browser tab on iPhone or iPad, never inside the installed app */
@@ -450,6 +737,11 @@ const ios = 'standalone' in navigator;
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 $('install').hidden = !ios || installed;
 $('installClose').addEventListener('click', () => { $('install').hidden = true; });
+
+/* The service lead changes on the hour: redraw then, and whenever the app comes back on screen */
+function onTheHour() { const t = new Date(); setTimeout(() => { render(); onTheHour(); }, (60 - t.getMinutes()) * 60000 - t.getSeconds() * 1000 + 500); }
+onTheHour();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
 /* Offline: the service worker keeps a copy of this app's own files. It never stores anything typed. */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
