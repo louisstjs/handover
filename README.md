@@ -12,8 +12,8 @@ A shift handover app for the shop floor. Home shows four rows (Bridge board, To 
 | `app.js` | All behaviour. No network calls (blocked by the policy too), no storage. |
 | `app.css` | All styles. |
 | `sw.js` | Keeps a copy of the app's own files so it opens with no signal. It stores nothing typed into the app. |
-| `manifest.webmanifest`, `icons/` | Let phones install it as a full-screen app. |
-| `fonts/` | Cabin, bundled so no font service sees a visit (SIL Open Font Licence, see `fonts/OFL.txt`). |
+| `manifest.webmanifest`, the `icon-*` files and `apple-touch-icon.png` | Let phones install it as a full-screen app. |
+| `cabin.woff2`, `OFL.txt` | Cabin, bundled so no font service sees a visit (SIL Open Font Licence, see `OFL.txt`). |
 
 ## Security scope
 

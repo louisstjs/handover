@@ -18,7 +18,7 @@
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
-  src: url("fonts/cabin.woff2") format("woff2");
+  src: url("cabin.woff2") format("woff2");
 }
 
 :root {
