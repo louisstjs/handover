@@ -208,7 +208,13 @@ textarea { display: block; width: 100%; min-height: 104px; padding: 12px 16px; b
 /* Toast: the same height with or without Undo, so replacing one never jumps */
 .toast { position: fixed; inset: auto 12px calc(88px + var(--bottom)); z-index: 70; display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; background: var(--ink); color: var(--on-ink); transform: translateY(16px); opacity: 0; visibility: hidden; transition: transform var(--dur) var(--ease-in), opacity var(--dur) var(--ease-in), visibility 0s var(--dur);; min-height: 56px; }
 .toast.on { transform: none; opacity: 1; visibility: visible; transition: transform var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out); }
-.toast p { flex: 1; margin: 0; font-size: 17px; }
+.toast .msg { flex: 1; }
+.toast p { margin: 0; font-size: 17px; }
+
+/* Never over the focused control (WCAG 2.4.11): with no dock the toast sits at the bottom, and while it shows,
+   focus scrolls into view clear of it */
+.dock:empty ~ .toast { bottom: calc(12px + var(--bottom)); }
+html:has(.toast.on) { scroll-padding-bottom: calc(160px + var(--bottom)); }
 
 .toast .btn { background: var(--ink); color: var(--on-ink); box-shadow: inset 0 0 0 1.5px var(--on-ink); }
 .toast .btn:focus-visible { outline-color: var(--on-ink); }

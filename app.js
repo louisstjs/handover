@@ -518,27 +518,37 @@ window.addEventListener('popstate', () => {
 });
 function goHome() { if (hist().view && hist().view !== 'home') history.back(); else go('home', { push: false }); }
 
-/* ---------- Toast with Undo: 8 seconds, held while focused ---------- */
+/* ---------- Toast with Undo: 8 seconds, 10 with Undo, held while focused or while the pointer is on it ---------- */
 
 const TOAST_MS = 8000;
-/* While the toast has focus it stays, checking again this often */
+const UNDO_TOAST_MS = 10000;
+/* While held, it checks again this often */
 const TOAST_HOLD_MS = 2000;
+const canHover = matchMedia('(hover: hover)');
 let toastTimer = null;
 let undoFn = null;
 function toast(text, undo) {
-  /* Clear first so the same message twice in a row is announced again */
+  /* Clear first so the same message twice in a row is announced again. Screen readers also hear when Undo is there. */
   $('toastText').textContent = '';
-  requestAnimationFrame(() => { $('toastText').textContent = text; });
+  $('toastHint').textContent = '';
+  requestAnimationFrame(() => {
+    $('toastText').textContent = text;
+    $('toastHint').textContent = undo ? ' Undo available.' : '';
+  });
   undoFn = undo ?? null;
   $('undoBtn').hidden = !undo;
   if ($('toast').classList.contains('on')) toastSwap();
   $('toast').classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, TOAST_MS);
+  toastTimer = setTimeout(hideToast, undo ? UNDO_TOAST_MS : TOAST_MS);
 }
+const toastHeld = () => $('toast').contains(document.activeElement) || (!!undoFn && canHover.matches && $('toast').matches(':hover'));
 function hideToast(force) {
   clearTimeout(toastTimer);
-  if (!force && $('toast').contains(document.activeElement)) { toastTimer = setTimeout(hideToast, TOAST_HOLD_MS); return; }
+  if (!force && toastHeld()) {
+    toastTimer = setTimeout(hideToast, TOAST_HOLD_MS);
+    return;
+  }
   $('toast').classList.remove('on');
   undoFn = null;
 }

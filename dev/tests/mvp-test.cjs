@@ -202,6 +202,29 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
     ok('overnight: yesterday\'s board file is gone and its URL freed', await n.evaluate(() => S.uploads.length === 0 && fileUrls.size === 0));
     await nc.close();
   }
+  /* Focus is never hidden under the toast (WCAG 2.4.11): Safety checks at 320 wide, marked by keyboard */
+  {
+    const tc = await b.newContext({ viewport: { width: 320, height: 640 }, reducedMotion: RM ? 'reduce' : 'no-preference' }); await tc.clock.setFixedTime(at(13, 30));
+    const t = await tc.newPage(); await t.goto(U); await t.waitForTimeout(300); await signIn(t);
+    await t.click('[data-go="safety"]'); await t.waitForTimeout(400);
+    await t.focus('[data-ok="walk:walkways"]'); await t.keyboard.press('Enter'); await t.waitForTimeout(400);
+    ok('screen readers hear that Undo is there', (await txt(t, '#toastText')) === 'Walkways clear: OK.' && (await txt(t, '#toast [role="status"]')) === 'Walkways clear: OK. Undo available.');
+    const covered = [];
+    for (let n = 0; n < 8; n++) {
+      await t.keyboard.press('Tab'); await t.waitForTimeout(150);
+      covered.push(await t.evaluate(() => {
+        const toast = document.getElementById('toast');
+        if (!toast.classList.contains('on')) return -1;
+        const a = document.activeElement.getBoundingClientRect(), r = toast.getBoundingClientRect();
+        const w = Math.max(0, Math.min(a.right, r.right) - Math.max(a.left, r.left)), h = Math.max(0, Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top));
+        return Math.round((100 * w * h) / (a.width * a.height));
+      }));
+    }
+    ok('the toast never covers the focused control (percent covered per Tab)', covered.every((x) => x === 0), covered.join(','));
+    await t.click('#undoBtn'); await t.waitForTimeout(300);
+    ok('"Undone." says nothing about Undo', (await txt(t, '#toast [role="status"]')) === 'Undone.');
+    await tc.close();
+  }
   /* Framed by another site: Pages can't send frame-ancestors, so the app hides itself and takes no clicks */
   {
     const fc = await b.newContext({ viewport: { width: 390, height: 844 } });
