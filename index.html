@@ -24,11 +24,13 @@
 <body>
 <div class="app" id="app">
   <header class="band" id="band"></header>
-  <p class="practice">Practice version · don’t enter real details</p>
-  <div class="install" id="install" hidden><p><b>Add to your Home Screen.</b> Tap Share, then Add to Home Screen.</p><button class="btn" id="installClose" type="button">OK</button></div>
-  <main class="view" id="view"></main>
+  <main>
+    <p class="practice">Practice version · don’t enter real details</p>
+    <div class="install" id="install" hidden><p><b>Add to your Home Screen.</b> Tap Share, then Add to Home Screen.</p><button class="btn" id="installClose" type="button">OK</button></div>
+    <div class="view" id="view"></div>
+  </main>
 </div>
-<div class="dock" id="dock"></div>
+<div class="dock" id="dock" role="region" aria-label="Actions"></div>
 <input type="file" id="boardFile" accept="image/*,application/pdf" aria-label="Today’s bridge board: a photo or PDF" tabindex="-1" hidden>
 
 <div class="scrim" id="scrim"></div>

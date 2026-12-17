@@ -21,6 +21,10 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   p.on('request', (r) => { if (!r.url().startsWith(U)) foreign.push(r.url()); });
   await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => (window.__csp = window.__csp || []).push(e.violatedDirective + ' ' + e.blockedURI)));
   await p.goto(U); await p.waitForTimeout(800);
+  ok('landmarks: banner and screen inside one main, actions in a named region', await p.evaluate(() => {
+    const m = document.querySelectorAll('main'), v = document.getElementById('view'), d = document.getElementById('dock');
+    return m.length === 1 && m[0].contains(document.querySelector('.app > main > .practice')) && m[0].contains(v) && v.tagName === 'DIV' && d.getAttribute('role') === 'region' && d.getAttribute('aria-label') === 'Actions';
+  }));
   ok('not framed: the app shows', await p.evaluate(() => !document.documentElement.hidden && getComputedStyle(document.documentElement).display !== 'none'));
   ok('starts at practice sign-in', (await txt(p, 'h1')) === 'Handover' && (await txt(p, '#signInBtn')) === 'Sign in (practice)' && (await p.textContent('.view')).includes('In the real app you’ll sign in with your work account.'));
   await p.click('#signInBtn'); await p.waitForTimeout(350);
@@ -132,6 +136,7 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   await r.goBack(); await r.waitForTimeout(400);
   ok('Back closes an open sheet and stays in the app', !(await r.evaluate(() => document.getElementById('sheet').classList.contains('on'))) && r.url() === U && (await txt(r, 'h1')) === '2nd floor · Linens');
   await r.click('[data-go="who"]'); await r.waitForTimeout(300);
+  ok('the browser tab names the screen', (await r.title()) === 'Who’s in · Handover');
   ok('Who\'s in labels you', (await r.textContent('.view')).includes('Priya S (you)'));
   await r.focus('[data-out="p3"]'); await r.keyboard.press('Enter'); await r.waitForTimeout(HOLD);
   ok('focus stays on the pressed In/Out button', await r.evaluate(() => document.activeElement.matches('[data-out="p3"]')));
@@ -156,7 +161,14 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   await r.click('[data-sev="Low"]'); await r.click('[data-type="recall"]');
   ok('chosen urgency kept when type changes', (await r.getAttribute('[data-sev="Low"]', 'aria-pressed')) === 'true');
   ok('the text box takes at most 500 characters', (await r.getAttribute('#f-text', 'maxlength')) === '500');
-  await r.fill('#f-text', 'off sick'); await r.click('#f-save'); await r.fill('#f-text', 'Box left on stairs');
+  ok('option groups are named by their labels, and the tick is not read out', (await r.getByRole('group', { name: 'How urgent?' }).getByRole('button', { name: 'Low', exact: true, pressed: true }).count()) === 1 && (await r.getByRole('group', { name: 'What kind?' }).getByRole('button').count()) === 5 && (await r.getByRole('group', { name: 'Where?' }).count()) === 1);
+  await r.click('#f-save'); await r.waitForTimeout(100);
+  ok('an empty save marks the text box invalid and ties the error to it', (await r.getAttribute('#f-text', 'aria-invalid')) === 'true' && (await r.getAttribute('#f-text', 'aria-describedby')) === 'f-prompt f-err');
+  await r.fill('#f-text', 'x');
+  ok('typing clears the error from the text box', (await r.getAttribute('#f-text', 'aria-invalid')) === null && (await r.getAttribute('#f-text', 'aria-describedby')) === 'f-prompt');
+  await r.fill('#f-text', 'off sick'); await r.click('#f-save');
+  ok('the health warning is tied to the text box', (await r.getAttribute('#f-text', 'aria-describedby')) === 'f-prompt f-warn');
+  await r.fill('#f-text', 'Box left on stairs');
   ok('editing clears the health warning', !(await r.isVisible('#f-warn')));
   await r.click('#f-save'); await r.waitForTimeout(400);
   ok('save from Home picker opens Floor issues', (await txt(r, 'h1')) === 'Floor issues');

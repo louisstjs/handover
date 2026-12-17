@@ -492,6 +492,7 @@ function render() {
     : !sec
     ? '<button class="btn add" type="button" data-add="pick">+ Add</button><button class="btn primary" type="button" id="handBtn">Hand over</button>'
     : sec.add ? `<button class="btn primary" type="button" data-add="${esc(sec.add)}">+ Add ${esc(sec.add)}</button>` : '';
+  document.title = sec ? `${sec.title} · Handover` : 'Handover';
   paint(document);
   if (key && !had.isConnected) refocus(key);
   motionAfter(m);
@@ -681,6 +682,9 @@ const pressGroup = (el) => {
 const sheetHead = (title, help) => `<h2 id="sheetTitle" tabindex="-1">${title}</h2>${help === undefined ? '' : `<p class="help">${help}</p>`}`;
 const optBtn = (attrs, on, label, first = false) =>
   `<button class="opt" type="button" ${attrs} aria-pressed="${on}"${first ? ' data-first' : ''}>${label}</button>`;
+/* A labelled set of options: the label names the group for screen readers */
+const optGroup = (key, label, opts) =>
+  `<span class="lbl" id="l-${key}">${label}</span><div class="opts" id="o-${key}" role="group" aria-labelledby="l-${key}">${opts}</div>`;
 const cancelRow = (label = 'Cancel') => `<div class="actions"><button class="btn wide big" type="button" data-close>${label}</button></div>`;
 const textField = (label, example, what) =>
   `<label class="lbl" for="f-text">${label}</label>` +
@@ -693,6 +697,11 @@ const textField = (label, example, what) =>
 const saveRow = (label = 'Save') =>
   '<div class="actions pair"><button class="btn wide big" type="button" data-close>Cancel</button>' +
   `<button class="btn primary wide big" type="button" id="f-save">${label}</button></div>`;
+/* The text box's description is its prompt plus whichever error or warning is showing, so it is read again on return */
+function describe(ta) {
+  const showing = ['f-err', 'f-warn'].filter((id) => $(id).classList.contains('on'));
+  ta.setAttribute('aria-describedby', ['f-prompt', ...showing].join(' '));
+}
 function readText(onOk) {
   if (!sheetOpen()) return;
   const ta = $('f-text');
@@ -700,8 +709,10 @@ function readText(onOk) {
   const say = (el, on) => {
     $(el).classList.toggle('on', on);
     if (on) $('f-live').textContent = $(el).textContent;
+    describe(ta);
   };
   say('f-err', !v);
+  if (v) ta.removeAttribute('aria-invalid'); else ta.setAttribute('aria-invalid', 'true');
   if (!v) {
     ta.focus();
     return;
@@ -716,9 +727,12 @@ function readText(onOk) {
 }
 /* Editing the text clears old warnings */
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'f-text') return;
+  const ta = e.target;
+  if (ta.id !== 'f-text') return;
   $('f-err').classList.remove('on');
-  if (e.target.value.trim() !== e.target.dataset.warned) $('f-warn').classList.remove('on');
+  ta.removeAttribute('aria-invalid');
+  if (ta.value.trim() !== ta.dataset.warned) $('f-warn').classList.remove('on');
+  describe(ta);
 });
 function onSave(fn) { $('f-save').addEventListener('click', () => { if (sheetOpen()) fn(); }); }
 
@@ -742,8 +756,8 @@ function filterSheet() {
     FLOORS.find((x) => x.id === f).teams.map((n) => optBtn(`data-team="${esc(n)}"`, t === n, esc(n))).join('');
   const floors = FLOORS.map((x) => optBtn(`data-floor="${esc(x.id)}"`, x.id === f, esc(x.name), x.id === f)).join('');
   openSheet(sheetHead('What do you want to see?', 'Pick your floor, then tap your team to apply it.') +
-    `<span class="lbl">Floor</span><div class="opts" id="o-floor">${floors}</div>` +
-    `<span class="lbl">Team</span><div class="opts" id="o-team">${teamsHtml()}</div>` +
+    optGroup('floor', 'Floor', floors) +
+    optGroup('team', 'Team', teamsHtml()) +
     cancelRow());
   $('o-floor').addEventListener('click', (e) => {
     const b = e.target.closest('[data-floor]');
@@ -781,9 +795,9 @@ function issueSheet(pre = {}) {
   const types = TYPE_ORDER.map((k) => optBtn(`data-type="${k}"`, k === type, TYPES[k].label)).join('');
   const places = areas.map((a, n) => optBtn(`data-where="${n}"`, n === 0, esc(a))).join('');
   openSheet(sheetHead('Add an issue', pre.help ? esc(pre.help) : `For ${esc(scopeName())}.`) +
-    `<span class="lbl">What kind?</span><div class="opts" id="o-type">${types}</div>` +
-    `<span class="lbl">Where?</span><div class="opts" id="o-where">${places}</div>` +
-    `<span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>` +
+    optGroup('type', 'What kind?', types) +
+    optGroup('where', 'Where?', places) +
+    optGroup('sev', 'How urgent?', sevs()) +
     textField('What is it?', 'e.g. Spill by the towel wall', 'issue') +
     saveRow());
   $('o-type').addEventListener('click', (e) => {
@@ -855,7 +869,7 @@ function meSheet() {
     return `<button class="swatch" type="button" data-c="${esc(x)}" aria-pressed="${on}" aria-label="${COLOUR_NAMES[n]}"${on ? ' data-first' : ''}></button>`;
   };
   openSheet(sheetHead('Your colour', 'It shows beside your name on the jobs and notes you add.') +
-    `<div class="swatches" id="o-col">${COLOURS.map(swatch).join('')}</div>` +
+    `<div class="swatches" id="o-col" role="group" aria-label="Colours">${COLOURS.map(swatch).join('')}</div>` +
     saveRow('Use this colour'));
   $('o-col').addEventListener('click', (e) => {
     const b = e.target.closest('[data-c]');
