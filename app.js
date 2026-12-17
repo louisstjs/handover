@@ -27,6 +27,8 @@ const ICON = {
   other: '<circle cx="12" cy="12" r="9"/><path d="M8 12h.1M12 12h.1M16 12h.1"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   back: '<path d="m15 6-6 6 6 6"/>',
+  safety: '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6l-8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  doc: '<path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
 };
 const TYPES = {
   hazard: { label: 'Hazard', icon: 'issue' },
@@ -41,7 +43,38 @@ const SECTIONS = {
   todo: { title: 'To do', icon: 'todo', help: 'Jobs for your team. Tap Done when finished.', add: 'job' },
   who: { title: 'Who’s in', icon: 'who', help: 'Shows in or out only. Never add reasons.' },
   issues: { title: 'Floor issues', icon: 'issue', help: 'Hazards, recalls, moves and checks on this floor.', add: 'issue' },
+  safety: { title: 'Safety checks', icon: 'safety', help: 'Today’s checks for the whole floor. Mark each one OK or Problem. A problem goes on Floor issues.' },
 };
+/* Safety checks: one walk and one set of fire checks per floor per day, plus the fire alarm test once a week.
+   Problem never makes a second list: it opens Add issue, already filled in, so it becomes an ordinary floor issue.
+   The text filled in is checked against HEALTH in the tests, so it never sets off the health warning. */
+const CHECKS = {
+  walk: {
+    title: 'Daily safety walk', short: 'Safety walk', doneBtn: 'Walk done',
+    items: [
+      { k: 'walkways', t: 'Walkways clear', s: 'No boxes, stock or trolleys in the aisles', where: 'Walkways', problem: 'Walkway blocked' },
+      { k: 'cables', t: 'No trailing cables', s: 'Round tills, displays and cleaning kit', where: 'Tills', problem: 'Trailing cable' },
+      { k: 'spills', t: 'Spills cleaned up', s: 'Floors dry, wet floor signs out if needed', where: 'Shop floor', problem: 'Spill on the floor' },
+      { k: 'stock', t: 'Stock stacked safely', s: 'Nothing leaning or stacked too high', where: 'Stockroom', problem: 'Stock stacked unsafely' },
+      { k: 'lights', t: 'Lighting working', s: 'No dark corners or flickering lights', where: 'Shop floor', problem: 'Lights not working' },
+    ],
+  },
+  fire: {
+    title: 'Fire checks', short: 'Fire checks', doneBtn: 'Fire checks done',
+    items: [
+      { k: 'exits', t: 'Fire exits clear and unlocked', s: 'And the way to them is clear', where: 'Fire exits', problem: 'Fire exit blocked or locked' },
+      { k: 'doors', t: 'Fire doors closed', s: 'Not wedged or propped open', where: 'Fire doors', problem: 'Fire door wedged open' },
+      { k: 'extinguishers', t: 'Extinguishers in place', s: 'On their stands, nothing in front', where: 'Extinguishers', problem: 'Extinguisher missing or blocked' },
+      { k: 'callpoints', t: 'Call points clear', s: 'Nothing in front of the red alarm boxes', where: 'Call points', problem: 'Call point blocked' },
+    ],
+  },
+};
+/* Once a week, shown with the fire checks. Not doing it is a missed check, not a hazard. */
+const ALARM = { k: 'alarm', t: 'Fire alarm test done', s: 'Once a week. Stays marked until Monday.', where: 'Whole floor', problem: 'Weekly fire alarm test not done', type: 'inspection' };
+/* Bridge board upload: one photo or PDF per floor or team per day, held in memory only */
+const MAX_FILE = 10 * 1024 * 1024;
+const PHOTO = /^image\/(jpeg|png|webp|gif|heic|heif|avif)$/;
+const PDF = 'application/pdf';
 /* A nudge, not a filter: it asks once before saving text that looks like health information. */
 const HEALTH = /\b(sick\w*|ill|illness\w*|unwell|poorly|stress\w*|hospital\w*|a&e|doctor\w*|gp|nurse|pregnan\w*|maternity|miscarr\w*|migraine\w*|covid|flu|virus|surgery|surgeries|mental|anxi\w*|depress\w*|panic|injur\w*|medic\w*|period\w*|cancer|chemo\w*|bereave\w*|funeral|therap\w*|counsell\w*|disab\w*|dentist|fit note)\b/i;
 
@@ -54,6 +87,10 @@ function rota(leads) {
   }
   return r;
 }
+
+/* Days and weeks for the checks and the board. The weekly alarm test is keyed by that week's Monday. */
+const dayKey = (t = Date.now()) => new Date(t).toDateString();
+const weekKey = (t = Date.now()) => { const d = new Date(t); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toDateString(); };
 
 function seed() {
   const P = (id, name, role, floor, team, c, status) => ({ id, name, role, floor, team, c: COLOURS[c], status });
@@ -99,6 +136,13 @@ function seed() {
       { id: 'i4', floor: '2', team: 'Linens', type: 'move', where: 'Linens to Cookshop', text: 'Grace helping Cookshop 12–2.', by: 'p1', at: at(8, 5), open: true, sev: 'Low' },
       { id: 'i5', floor: '1', team: 'Haberdashery', type: 'hazard', where: 'Workshop doorway', text: 'Loose carpet edge. Taped, maintenance called.', by: 'p8', at: at(8, 15), open: true, sev: 'Medium' },
     ],
+    /* Safety checks: { id, floor, kind: walk | fire | alarm, day (the Monday for alarm), marks: { item: ok | problem }, done: { by, at } | null }.
+       "done.by" is the one name kept, as "completed by". Marks keep no names. */
+    checks: [
+      { id: 'c1', floor: '1', kind: 'walk', day: dayKey(), marks: Object.fromEntries(CHECKS.walk.items.map((x) => [x.k, 'ok'])), done: { by: 'p8', at: at(9, 15) } },
+    ],
+    /* Today's bridge board: { id, floor, team, day, file (the File itself, never a URL), name, size, type, by, at } */
+    uploads: [],
     rota: rota({ g: ['p12'], 1: ['p8'], 2: ['p5', 'p1', 'p7'], 3: ['p14'] }),
   };
 }
@@ -145,6 +189,51 @@ function scoped() {
   return { board, todos, open, done, people, ins, issues, urgent: issues.filter(isUrgent) };
 }
 
+/* ---------- Safety checks ---------- */
+
+/* Checks belong to the whole floor, so every team on the floor sees the same record */
+const checkRec = (kind) => S.checks.find((c) => c.floor === S.floor && c.kind === kind && c.day === (kind === 'alarm' ? weekKey() : dayKey())) || null;
+/* Called only inside change(), so making the record can be undone too */
+function needRec(kind) {
+  let r = checkRec(kind);
+  if (!r) { r = { id: uid(), floor: S.floor, kind, day: kind === 'alarm' ? weekKey() : dayKey(), marks: {}, done: null }; S.checks.push(r); }
+  return r;
+}
+/* Like Who's in: you do the checks only for your own floor; other floors are shown, not changed */
+const canCheck = () => me().floor === S.floor;
+const markOf = (kind, k) => { const r = checkRec(kind); return (r && r.marks[k]) || ''; };
+const itemOf = (kind, k) => (kind === 'alarm' ? ALARM : CHECKS[kind].items.find((x) => x.k === k));
+/* How many still need OK or Problem; the fire checks include this week's alarm test */
+const checksLeft = (kind) => CHECKS[kind].items.filter((x) => !markOf(kind, x.k)).length + (kind === 'fire' && !markOf('alarm', 'alarm') ? 1 : 0);
+const checkLine = (kind) => { const r = checkRec(kind); return r && r.done ? `${kind === 'walk' ? 'Walk' : 'Fire checks'} done at ${time(r.done.at)}` : `${CHECKS[kind].short}: not done today`; };
+let nudge = null;
+
+/* ---------- Bridge board upload ----------
+   The file is kept in memory only, as the File the phone gave us. Its object URL lives outside S (undo
+   restores S from a copy), is made when the board is drawn and revoked as soon as the file leaves S:
+   on Replace, Remove, Reset, Sign out, a new day, or Undo of an add. Undo of a Remove makes a new URL. */
+const fileUrls = new Map();
+function fileUrl(u) {
+  const had = fileUrls.get(u.id);
+  if (had && had.file === u.file) return had.url;
+  if (had) URL.revokeObjectURL(had.url);
+  /* A PDF is opened with its type pinned, so the browser never treats it as a web page */
+  const url = URL.createObjectURL(u.type === PDF ? new Blob([u.file], { type: PDF }) : u.file);
+  fileUrls.set(u.id, { file: u.file, url });
+  return url;
+}
+function dropUrls() {
+  const today = dayKey();
+  if (S.uploads.some((u) => u.day !== today)) S.uploads = S.uploads.filter((u) => u.day === today);
+  for (const [id, had] of fileUrls) {
+    if (!S.uploads.some((u) => u.id === id && u.file === had.file)) { URL.revokeObjectURL(had.url); fileUrls.delete(id); }
+  }
+}
+/* One board per floor or team per day: All teams has its own */
+const todayBoard = () => S.uploads.find((u) => u.floor === S.floor && u.team === S.team && u.day === dayKey()) || null;
+const size = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+let boardMsg = '';
+
 /* ---------- Screens ---------- */
 
 function bandSignIn() {
@@ -167,6 +256,7 @@ function homeView(d) {
     ['todo', todoLine],
     ['who', d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'],
     ['issues', d.issues.length ? `${d.issues.length} open` : 'None open'],
+    ['safety', `${checkLine('walk')}<br>${checkLine('fire')}`],
   ];
   const l = leadNow();
   const lead = `<button class="row lead" type="button" id="leadBtn"><span class="txt"><b>${leadLine()}</b><small>${!l ? `Next lead from ${clock(OPEN_H)}. Tap for the rota.` : l.by === S.me ? 'Others tell you first. Tap for the rota.' : 'Tell them first if something is urgent. Tap for the rota.'}</small></span>${svg('chev', 'i chev')}</button>`;
@@ -177,10 +267,21 @@ function homeView(d) {
   <ul class="list minor"><li><button class="row" type="button" id="meBtn">${dot(me())}<span class="txt"><b>Your colour</b><small>${esc(me().name)} · ${ROLES[me().role]}</small></span>${svg('chev', 'i chev')}</button></li><li><button class="row" type="button" id="resetBtn"><span class="txt"><b>Reset practice data</b><small>Puts back the made-up examples</small></span></button></li><li><button class="row" type="button" id="signOutBtn"><span class="txt"><b>Sign out</b><small>Also clears the practice data</small></span></button></li></ul>`;
 }
 
+function boardUpload() {
+  const u = todayBoard();
+  const err = boardMsg ? `<p class="err on" id="boardErr" role="alert">${esc(boardMsg)}</p>` : '';
+  const keep = '<p class="keep">Practice only: the file stays on this phone and is gone when you close the app. Don’t photograph names or customer details.</p>';
+  if (!u) return `<div class="upload"><button class="btn wide big" type="button" id="boardAdd">Add today’s board</button><p class="prompt">Take a photo of the board, or pick a photo or PDF. Up to 10 MB.</p>${err}${keep}</div>`;
+  const shown = u.type === PDF
+    ? `<div class="file">${svg('doc')}<span class="txt"><b>${esc(u.name)}</b><small>PDF · ${size(u.size)}</small></span><button class="btn" type="button" id="boardOpen" aria-label="Open ${esc(u.name)}">Open</button></div>`
+    : `<img class="board-img" id="boardImg" src="${esc(fileUrl(u))}" alt="Photo of today’s bridge board">`;
+  return `<div class="upload"><span class="lbl">Today’s board</span>${shown}${by(u.by, `added at ${time(u.at)}`)}<div class="pair"><button class="btn" type="button" id="boardReplace">Replace</button><button class="btn" type="button" id="boardRemove">Remove</button></div>${err}${keep}</div>`;
+}
+
 function boardView(d) {
-  return d.board.length
+  return boardUpload() + '<h2 class="sub">Messages</h2>' + (d.board.length
     ? `<ul class="list">${d.board.map((m) => `<li class="msg"><p>${esc(m.text)}</p>${by(m.by, time(m.at))}</li>`).join('')}</ul>`
-    : '<p class="empty">No messages yet today.</p>';
+    : '<p class="empty">No messages yet today.</p>');
 }
 
 function todoView(d) {
@@ -211,10 +312,41 @@ function issuesView(d) {
     : '<p class="empty">No issues on this floor. Spot one? Tap Add issue.</p>';
 }
 
-const VIEWS = { board: boardView, todo: todoView, who: whoView, issues: issuesView };
+function checkRow(kind, x, can) {
+  const got = markOf(kind, x.k);
+  const id = `${kind}:${x.k}`;
+  const ctl = can
+    ? `<span class="seg" role="group" aria-label="${x.t}"><button type="button" data-ok="${id}" aria-pressed="${got === 'ok'}">OK</button><button type="button" class="bad" data-problem="${id}" aria-pressed="${got === 'problem'}">Problem</button></span>`
+    : `<span class="state${got === 'problem' ? ' bad' : ''}">${got === 'ok' ? 'OK' : got === 'problem' ? 'Problem' : 'Not yet'}</span>`;
+  return `<li class="row check"><span class="txt"><b>${x.t}</b><small>${got === 'problem' ? 'Problem: on Floor issues' : x.s}</small></span>${ctl}</li>`;
+}
+
+function checkBlock(kind, may) {
+  const C = CHECKS[kind];
+  const r = checkRec(kind);
+  const done = r && r.done;
+  /* Once done, the marks are shown as words. Undo on the message puts it back. */
+  const can = may && !done;
+  const rows = C.items.map((x) => checkRow(kind, x, can));
+  if (kind === 'fire') rows.push(checkRow('alarm', ALARM, can));
+  const left = checksLeft(kind);
+  const status = done
+    ? `<div class="status done"><b>${checkLine(kind)}</b><span class="by">Completed by&nbsp;${dot(person(done.by))}${esc(person(done.by).name)}</span></div>`
+    : `<div class="status"><b>Not done today</b><small>${left ? `${plural(left, 'check')} to mark` : `All marked. Tap ${C.doneBtn}.`}</small></div>`;
+  const foot = !can ? '' : `<div class="finish"><button class="btn go wide big" type="button" data-finish="${kind}">${C.doneBtn}</button>${nudge === kind && left ? `<p class="err on" role="alert">Mark the ${plural(left, 'check')} still left first.</p>` : ''}</div>`;
+  return `<h2 class="sub">${C.title}</h2>${status}<ul class="list">${rows.join('')}</ul>${foot}`;
+}
+
+function safetyView() {
+  const may = canCheck();
+  const note = may ? '' : `<p class="help">You can only do checks for the ${esc(floorName(me().floor))}. This shows how the ${esc(floorName(S.floor))} is doing.</p>`;
+  return note + checkBlock('walk', may) + checkBlock('fire', may);
+}
+
+const VIEWS = { board: boardView, todo: todoView, who: whoView, issues: issuesView, safety: safetyView };
 
 /* Redraw the screen, keeping keyboard and screen-reader focus on the same control where it still exists. */
-const FOCUS_KEYS = ['data-go', 'data-add', 'data-done', 'data-undone', 'data-in', 'data-out', 'data-sort'];
+const FOCUS_KEYS = ['data-go', 'data-add', 'data-done', 'data-undone', 'data-in', 'data-out', 'data-sort', 'data-ok', 'data-problem', 'data-finish'];
 const onScreen = (el) => !!el && el !== document.body && ($('app').contains(el) || $('dock').contains(el));
 function focusKey(el) {
   if (!onScreen(el)) return null;
@@ -227,6 +359,7 @@ const refocus = (key) => { const el = key && document.querySelector(key); (el ||
 function render() {
   const had = document.activeElement;
   const key = onScreen(had) ? focusKey(had) || '#title' : null;
+  dropUrls();
   const m = motionBefore();
   const d = scoped();
   const sec = signedIn && SECTIONS[S.view];
@@ -249,6 +382,8 @@ function go(view, { push = true } = {}) {
   if (view === S.view) return;
   flushHold();
   S.view = view;
+  boardMsg = '';
+  nudge = null;
   if (push) history.pushState({ view }, '');
   render();
   window.scrollTo(0, 0);
@@ -445,21 +580,36 @@ function filterSheet() {
   });
 }
 
-function issueSheet() {
-  let type = 'hazard';
-  let sev = 'High';
+/* pre (from Safety checks): kind, place and text filled in, for the whole floor, and back to Safety checks
+   after saving. pre.then runs inside the same change, so one Undo takes back both the issue and the mark. */
+function issueSheet(pre = {}) {
+  let type = pre.type || 'hazard';
+  let sev = type === 'hazard' ? 'High' : 'Medium';
   let sevTouched = false;
-  const areas = [S.team ? `${S.team} area` : floorName(S.floor), 'Stockroom', 'Fitting rooms', 'Escalator', 'Tills'];
+  const team = pre.where ? '' : S.team;
+  const base = [team ? `${team} area` : floorName(S.floor), 'Stockroom', 'Fitting rooms', 'Escalator', 'Tills'];
+  const areas = pre.where ? [pre.where, ...base.filter((a) => a !== pre.where)] : base;
   let where = areas[0];
   const sevs = () => SEVS.map((x) => `<button class="opt" type="button" data-sev="${x}" aria-pressed="${x === sev}">${x}</button>`).join('');
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add an issue</h2><p class="help">For ${esc(scopeName())}.</p><span class="lbl">What kind?</span><div class="opts" id="o-type">${TYPE_ORDER.map((k) => `<button class="opt" type="button" data-type="${k}" aria-pressed="${k === type}">${TYPES[k].label}</button>`).join('')}</div><span class="lbl">Where?</span><div class="opts" id="o-where">${areas.map((a, n) => `<button class="opt" type="button" data-where="${n}" aria-pressed="${n === 0}">${esc(a)}</button>`).join('')}</div><span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>${textField('What is it?', 'e.g. Spill by the towel wall', 'issue')}${saveRow()}`);
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add an issue</h2><p class="help">${pre.help ? esc(pre.help) : `For ${esc(scopeName())}.`}</p><span class="lbl">What kind?</span><div class="opts" id="o-type">${TYPE_ORDER.map((k) => `<button class="opt" type="button" data-type="${k}" aria-pressed="${k === type}">${TYPES[k].label}</button>`).join('')}</div><span class="lbl">Where?</span><div class="opts" id="o-where">${areas.map((a, n) => `<button class="opt" type="button" data-where="${n}" aria-pressed="${n === 0}">${esc(a)}</button>`).join('')}</div><span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>${textField('What is it?', 'e.g. Spill by the towel wall', 'issue')}${saveRow()}`);
   $('o-type').addEventListener('click', (e) => { const b = e.target.closest('[data-type]'); if (b) { type = b.dataset.type; pressGroup(b); if (!sevTouched) { sev = type === 'hazard' ? 'High' : 'Medium'; $('o-sev').innerHTML = sevs(); } } });
   $('o-where').addEventListener('click', (e) => { const b = e.target.closest('[data-where]'); if (b) { where = areas[Number(b.dataset.where)]; pressGroup(b); } });
   $('o-sev').addEventListener('click', (e) => { const b = e.target.closest('[data-sev]'); if (b) { sev = b.dataset.sev; sevTouched = true; pressGroup(b); } });
+  if (pre.text) $('f-text').value = pre.text;
   onSave(() => readText((v) => {
-    change(() => S.issues.unshift({ id: uid(), floor: S.floor, team: S.team, type, where, sev, text: v, by: S.me, at: Date.now(), open: true }), `${TYPES[type].label} added.`);
-    closeSheet({ next: 'issues' });
+    change(() => { S.issues.unshift({ id: uid(), floor: S.floor, team, type, where, sev, text: v, by: S.me, at: Date.now(), open: true }); if (pre.then) pre.then(); }, pre.msg || `${TYPES[type].label} added.`);
+    closeSheet(pre.then ? {} : { next: 'issues' });
   }));
+}
+
+/* Problem on a check: the ordinary Add issue sheet, filled in. Cancel leaves the check unmarked. */
+function problemSheet(kind, x) {
+  issueSheet({
+    type: x.type || 'hazard', where: x.where, text: x.problem,
+    help: `${x.t}: problem. It goes on Floor issues for the whole ${floorName(S.floor)}. Change the words if you need to.`,
+    msg: 'Problem added to Floor issues.',
+    then: () => { needRec(kind).marks[x.k] = 'problem'; nudge = null; },
+  });
 }
 
 function jobSheet() {
@@ -515,7 +665,7 @@ function rotaSheet() {
 
 function summarySheet() {
   const d = scoped();
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Hand over to the next shift</h2><p class="help">${esc(scopeName())}. This is what they will see first.</p><span class="lbl">${plural(d.open.length, 'job')} still to do</span><ul class="sum">${d.open.map((t) => `<li>${esc(t.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">${plural(d.issues.length, 'open issue')}</span><ul class="sum">${d.issues.map((i) => `<li${isUrgent(i) ? ' class="urgent"' : ''}><b>${TYPES[i.type].label}${isUrgent(i) ? ', needs action now' : ''}:</b> ${esc(i.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">Who’s in</span><ul class="sum"><li>${d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'}</li></ul>${saveRow('Hand over')}`);
+  openSheet(`<h2 id="sheetTitle" tabindex="-1">Hand over to the next shift</h2><p class="help">${esc(scopeName())}. This is what they will see first.</p><span class="lbl">${plural(d.open.length, 'job')} still to do</span><ul class="sum">${d.open.map((t) => `<li>${esc(t.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">${plural(d.issues.length, 'open issue')}</span><ul class="sum">${d.issues.map((i) => `<li${isUrgent(i) ? ' class="urgent"' : ''}><b>${TYPES[i.type].label}${isUrgent(i) ? ', needs action now' : ''}:</b> ${esc(i.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">Who’s in</span><ul class="sum"><li>${d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'}</li></ul><span class="lbl">Safety checks</span><ul class="sum"><li>${checkLine('walk')}</li><li>${checkLine('fire')}</li></ul>${saveRow('Hand over')}`);
   onSave(() => { closeSheet(); toast('Handed over. Thank you. The next shift sees this first.'); });
 }
 
@@ -545,8 +695,56 @@ document.addEventListener('click', (e) => {
   if ((b = el('[data-undone]'))) { const id = b.dataset.undone; change(() => { S.todos.find((x) => x.id === id).done = null; }, 'Job back on the list.'); return; }
   if ((b = el('[data-in]'))) { const p = person(b.dataset.in); if (canMark(p) && p.status !== 'in') change(() => { p.status = 'in'; }, `${p.name} marked in.`); return; }
   if ((b = el('[data-out]'))) { const p = person(b.dataset.out); if (canMark(p) && p.status !== 'out') change(() => { p.status = 'out'; }, `${p.name} marked out.`); return; }
-  if ((b = el('[data-sort]'))) { const id = b.dataset.sort; change(() => { S.issues.find((x) => x.id === id).open = false; }, 'Issue marked sorted.'); }
+  if ((b = el('[data-sort]'))) { const id = b.dataset.sort; change(() => { S.issues.find((x) => x.id === id).open = false; }, 'Issue marked sorted.'); return; }
+  if ((b = el('[data-ok]'))) {
+    const [kind, k] = b.dataset.ok.split(':');
+    const x = itemOf(kind, k);
+    if (canCheck() && x && markOf(kind, k) !== 'ok') change(() => { needRec(kind).marks[k] = 'ok'; nudge = null; }, `${x.t}: OK.`);
+    return;
+  }
+  if ((b = el('[data-problem]'))) {
+    const [kind, k] = b.dataset.problem.split(':');
+    const x = itemOf(kind, k);
+    if (canCheck() && x && markOf(kind, k) !== 'problem') problemSheet(kind, x);
+    return;
+  }
+  if ((b = el('[data-finish]'))) {
+    const kind = b.dataset.finish;
+    if (!canCheck()) return;
+    if (checksLeft(kind)) { nudge = kind; render(); return; }
+    const now = Date.now();
+    change(() => { needRec(kind).done = { by: S.me, at: now }; }, `${CHECKS[kind].short} done at ${time(now)}.`);
+    return;
+  }
+  if (el('#boardAdd, #boardReplace')) { $('boardFile').click(); return; }
+  if (el('#boardOpen')) { const u = todayBoard(); if (u) window.open(fileUrl(u), '_blank', 'noopener'); return; }
+  if (el('#boardRemove')) { const u = todayBoard(); boardMsg = ''; if (u) change(() => { S.uploads = S.uploads.filter((x) => x.id !== u.id); }, 'Board removed.'); }
 });
+
+/* The file input sits outside the screen (in index.html), so a redraw while the camera is open cannot lose the file.
+   accept= is only a hint: the type and size are checked here. No capture attribute, so a PDF can be chosen too. */
+$('boardFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f || !signedIn || S.view !== 'board') return;
+  boardMsg = !PHOTO.test(f.type) && f.type !== PDF ? 'Only a photo or a PDF can be added.'
+    : f.size > MAX_FILE ? `That file is ${size(f.size)}. The most it can be is 10 MB. Try a smaller photo or file.`
+    : !f.size ? 'That file is empty. Try again.' : '';
+  if (boardMsg) { render(); return; }
+  const old = todayBoard();
+  change(() => {
+    if (old) S.uploads = S.uploads.filter((x) => x.id !== old.id);
+    S.uploads.push({ id: uid(), floor: S.floor, team: S.team, day: dayKey(), file: f, name: f.name, size: f.size, type: f.type, by: S.me, at: Date.now() });
+  }, old ? 'Board replaced.' : 'Board added.');
+});
+/* A photo the browser cannot show (some iPhone formats) gets a plain line instead of a broken picture */
+document.addEventListener('error', (e) => {
+  if (e.target.id !== 'boardImg') return;
+  const p = document.createElement('p');
+  p.className = 'err on';
+  p.textContent = 'This photo can’t be shown on this phone. Tap Replace and take it with the camera.';
+  e.target.replaceWith(p);
+}, true);
 /* Remember whether "Done today" is open across redraws */
 document.addEventListener('toggle', (e) => { if (e.target.id === 'doneGrp') S.doneOpen = e.target.open; }, true);
 
@@ -569,7 +767,9 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 function screenIn(dir) {
   if (still() || getComputedStyle($('sheet')).visibility === 'visible') return;
   const from = (x) => [{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: 'none' }];
-  play($('view'), from(16 * dir), '--dur', '--ease-out');
+  /* The screen's own children move, never #view itself: they are new on every redraw. Animating the long-lived
+     #view after a sheet had made the page inert left Chromium treating #view as still inert, so taps fell through. */
+  for (const el of $('view').children) play(el, from(16 * dir), '--dur', '--ease-out');
   for (const el of $('band').children) play(el, from(8 * dir), '--dur', '--ease-out');
 }
 
