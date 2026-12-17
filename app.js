@@ -73,7 +73,10 @@ const CHECKS = {
   },
 };
 /* Once a week, shown with the fire checks. Not doing it is a missed check, not a hazard. */
-const ALARM = { k: 'alarm', t: 'Fire alarm test done', s: 'Once a week. Stays marked until Monday.', where: 'Whole floor', problem: 'Weekly fire alarm test not done', type: 'inspection' };
+const ALARM = {
+  k: 'alarm', t: 'Fire alarm test done', s: 'Once a week. Stays marked until Monday.',
+  where: 'Whole floor', problem: 'Weekly fire alarm test not done', type: 'inspection',
+};
 /* Bridge board upload: one photo or PDF per floor or team per day, held in memory only */
 const MAX_MB = 10;
 const MAX_FILE = MAX_MB * 1024 * 1024;
@@ -140,16 +143,24 @@ function seed() {
       { id: 't9', floor: '1', team: 'Haberdashery', text: 'Count the button stock', by: 'p10', done: null },
     ],
     issues: [
-      { id: 'i1', floor: '2', team: 'Linens', type: 'hazard', where: 'By the towel wall', text: 'Wet floor from a leaking display vase. Sign is out.', by: 'p2', at: at(8, 20), open: true, sev: 'High' },
-      { id: 'i2', floor: '2', team: '', type: 'recall', where: 'Cookshop and Linens', text: 'Electric blanket, one batch. Take off sale, ask your team leader for the list.', by: 'p5', at: at(7, 50), open: true, sev: 'High' },
-      { id: 'i3', floor: '2', team: '', type: 'inspection', where: 'Whole floor', text: 'Fire door check at 2pm. Keep exits clear.', by: 'p5', at: at(7, 55), open: true, sev: 'Medium' },
-      { id: 'i4', floor: '2', team: 'Linens', type: 'move', where: 'Linens to Cookshop', text: 'Grace helping Cookshop 12–2.', by: 'p1', at: at(8, 5), open: true, sev: 'Low' },
-      { id: 'i5', floor: '1', team: 'Haberdashery', type: 'hazard', where: 'Workshop doorway', text: 'Loose carpet edge. Taped, maintenance called.', by: 'p8', at: at(8, 15), open: true, sev: 'Medium' },
+      { id: 'i1', floor: '2', team: 'Linens', type: 'hazard', where: 'By the towel wall',
+        text: 'Wet floor from a leaking display vase. Sign is out.', by: 'p2', at: at(8, 20), open: true, sev: 'High' },
+      { id: 'i2', floor: '2', team: '', type: 'recall', where: 'Cookshop and Linens',
+        text: 'Electric blanket, one batch. Take off sale, ask your team leader for the list.', by: 'p5', at: at(7, 50), open: true, sev: 'High' },
+      { id: 'i3', floor: '2', team: '', type: 'inspection', where: 'Whole floor',
+        text: 'Fire door check at 2pm. Keep exits clear.', by: 'p5', at: at(7, 55), open: true, sev: 'Medium' },
+      { id: 'i4', floor: '2', team: 'Linens', type: 'move', where: 'Linens to Cookshop',
+        text: 'Grace helping Cookshop 12–2.', by: 'p1', at: at(8, 5), open: true, sev: 'Low' },
+      { id: 'i5', floor: '1', team: 'Haberdashery', type: 'hazard', where: 'Workshop doorway',
+        text: 'Loose carpet edge. Taped, maintenance called.', by: 'p8', at: at(8, 15), open: true, sev: 'Medium' },
     ],
     /* Safety checks: { id, floor, kind: walk | fire | alarm, day (the Monday for alarm), marks: { item: ok | problem }, done: { by, at } | null }.
        "done.by" is the one name kept, as "completed by". Marks keep no names. */
     checks: [
-      { id: 'c1', floor: '1', kind: 'walk', day: dayKey(), marks: Object.fromEntries(CHECKS.walk.items.map((x) => [x.k, 'ok'])), done: { by: 'p8', at: at(9, 15) } },
+      {
+        id: 'c1', floor: '1', kind: 'walk', day: dayKey(),
+        marks: Object.fromEntries(CHECKS.walk.items.map((x) => [x.k, 'ok'])), done: { by: 'p8', at: at(9, 15) },
+      },
     ],
     /* Today's bridge board: { id, floor, team, day, file (the File itself, never a URL), name, size, type, by, at } */
     uploads: [],
@@ -161,6 +172,7 @@ let S = seed();
 /* Practice sign-in: you pick a made-up person. No names, passwords or codes are asked for, and nothing is kept. */
 let signedIn = false;
 const $ = (id) => document.getElementById(id);
+const focusTitle = () => $('title').focus({ preventScroll: true });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const svg = (k, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -190,6 +202,11 @@ const paint = (root) => {
   for (const el of root.querySelectorAll('[data-p]')) el.style.setProperty('--p', el.dataset.p);
 };
 
+/* Open issues: urgent first, then by kind, then by urgency, then newest first */
+const issueOrder = (a, b) => Number(isUrgent(b)) - Number(isUrgent(a))
+  || TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type)
+  || SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev)
+  || b.at - a.at;
 function scoped() {
   const board = S.board.filter(inScope).sort((a, b) => b.at - a.at);
   const todos = S.todos.filter(inScope);
@@ -197,8 +214,7 @@ function scoped() {
   const done = todos.filter((t) => t.done);
   const people = S.people.filter(inScope);
   const ins = people.filter((p) => p.status === 'in').length;
-  const issues = S.issues.filter((i) => inScope(i) && i.open)
-    .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev) || b.at - a.at);
+  const issues = S.issues.filter((i) => inScope(i) && i.open).sort(issueOrder);
   return { board, todos, open, done, people, ins, issues, urgent: issues.filter(isUrgent) };
 }
 
@@ -256,17 +272,30 @@ let boardMsg = '';
 
 /* ---------- Screens ---------- */
 
+/* Small builders for markup used in many places. They take markup, not text: escape anything typed with esc() first. */
+const CHEV = svg('chev', 'i chev');
+const words = (title, line) => `<span class="txt"><b>${title}</b><small>${line}</small></span>`;
+/* A row that opens or does something: extra class, attributes, a leading icon or dot, its words, and a chevron unless chev is false */
+const rowBtn = ({ cls = '', attrs, lead = '', title, line, chev = true }) =>
+  `<button class="row${cls}" type="button" ${attrs}>${lead}${words(title, line)}${chev ? CHEV : ''}</button>`;
+/* A two-way switch (In / Out, OK / Problem) and its buttons */
+const segBtn = (attrs, on, label) => `<button type="button" ${attrs} aria-pressed="${on}">${label}</button>`;
+const seg = (name, ...btns) => `<span class="seg" role="group" aria-label="${name}">${btns.join('')}</span>`;
+
 function bandSignIn() {
-  return `<h1 id="title" tabindex="-1">Handover</h1>`;
+  return '<h1 id="title" tabindex="-1">Handover</h1>';
 }
 function signInView() {
-  return '<p class="intro">In the real app you’ll sign in with your work account.</p><p class="help">This practice version lets you pick a made-up team leader or manager instead.</p>';
+  return '<p class="intro">In the real app you’ll sign in with your work account.</p>' +
+    '<p class="help">This practice version lets you pick a made-up team leader or manager instead.</p>';
 }
 function bandHome() {
-  return `<p class="kicker">Handover</p><div class="line"><h1 id="title" tabindex="-1">${esc(scopeName())}</h1><button class="btn" type="button" id="changeBtn" aria-label="Change floor or team">Change</button></div>`;
+  const changeBtn = '<button class="btn" type="button" id="changeBtn" aria-label="Change floor or team">Change</button>';
+  return `<p class="kicker">Handover</p><div class="line"><h1 id="title" tabindex="-1">${esc(scopeName())}</h1>${changeBtn}</div>`;
 }
 function bandSection(sec) {
-  return `<button class="back" type="button" data-go="home">${svg('back')}Home</button><div class="line"><h1 id="title" tabindex="-1">${sec.title}</h1><span class="where">${esc(scopeName())}</span></div>`;
+  return `<button class="back" type="button" data-go="home">${svg('back')}Home</button>` +
+    `<div class="line"><h1 id="title" tabindex="-1">${sec.title}</h1><span class="where">${esc(scopeName())}</span></div>`;
 }
 
 function homeView(d) {
@@ -286,26 +315,51 @@ function homeView(d) {
   ];
   if (!checksDue) rows.push(['safety', `${checkLine('walk')}<br>${checkLine('fire')}`]);
   const l = leadNow();
-  const lead = `<button class="row lead" type="button" id="leadBtn"><span class="txt"><b>${leadLine()}</b><small>${!l ? `Next lead from ${clock(OPEN_H)}. Tap for the rota.` : l.by === S.me ? 'Others tell you first. Tap for the rota.' : 'Tell them first if something is urgent. Tap for the rota.'}</small></span>${svg('chev', 'i chev')}</button>`;
+  const leadHint = !l ? `Next lead from ${clock(OPEN_H)}. Tap for the rota.`
+    : l.by === S.me ? 'Others tell you first. Tap for the rota.'
+    : 'Tell them first if something is urgent. Tap for the rota.';
+  const lead = rowBtn({ cls: ' lead', attrs: 'id="leadBtn"', title: leadLine(), line: leadHint });
   const dueLine = (k) => (isDone(k) ? checkLine(k) : `${CHECKS[k].short}: ${plural(checksLeft(k), 'check')} left`);
+  const urgentLines = () => {
+    const lines = d.urgent.slice(0, 2).map((i) => `${TYPES[i.type].label} · ${esc(i.where)}`);
+    if (d.urgent.length > 2) lines.push(`and ${d.urgent.length - 2} more`);
+    if (l) lines.push(tellLead(l));
+    return lines.join('<br>');
+  };
   const urgent = checksDue
-    ? `<button class="row urgent safety" type="button" data-go="safety">${svg(SECTIONS.safety.icon)}<span class="txt"><b>Safety checks not done</b><small>${dueLine('walk')}<br>${dueLine('fire')}<br>Do these first thing.</small></span>${svg('chev', 'i chev')}</button>`
+    ? rowBtn({ cls: ' urgent safety', attrs: 'data-go="safety"', lead: svg(SECTIONS.safety.icon), title: 'Safety checks not done',
+      line: `${dueLine('walk')}<br>${dueLine('fire')}<br>Do these first thing.` })
     : d.urgent.length
-    ? `<button class="row urgent" type="button" data-go="issues">${svg('issue')}<span class="txt"><b>${plural(d.urgent.length, 'issue needs', 'issues need')} action now</b><small>${d.urgent.slice(0, 2).map((i) => `${TYPES[i.type].label} · ${esc(i.where)}`).join('<br>')}${d.urgent.length > 2 ? `<br>and ${d.urgent.length - 2} more` : ''}${l ? `<br>${tellLead(l)}` : ''}</small></span>${svg('chev', 'i chev')}</button>`
+    ? rowBtn({ cls: ' urgent', attrs: 'data-go="issues"', lead: svg('issue'),
+      title: `${plural(d.urgent.length, 'issue needs', 'issues need')} action now`, line: urgentLines() })
     : '';
-  return `${lead}${urgent}<ul class="list">${rows.map(([k, line]) => `<li><button class="row${hot && k === 'issues' ? ' hot' : ''}" type="button" data-go="${k}">${svg(SECTIONS[k].icon)}<span class="txt"><b>${SECTIONS[k].title}</b><small>${line}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul>
-  <ul class="list minor"><li><button class="row" type="button" id="meBtn">${dot(me())}<span class="txt"><b>Your colour</b><small>${esc(me().name)} · ${ROLES[me().role]}</small></span>${svg('chev', 'i chev')}</button></li><li><button class="row" type="button" id="resetBtn"><span class="txt"><b>Reset practice data</b><small>Puts back the made-up examples</small></span></button></li><li><button class="row" type="button" id="signOutBtn"><span class="txt"><b>Sign out</b><small>Also clears the practice data</small></span></button></li></ul>`;
+  const main = rows.map(([k, line]) =>
+    rowBtn({ cls: hot && k === 'issues' ? ' hot' : '', attrs: `data-go="${k}"`, lead: svg(SECTIONS[k].icon), title: SECTIONS[k].title, line }));
+  const minor = [
+    rowBtn({ attrs: 'id="meBtn"', lead: dot(me()), title: 'Your colour', line: `${esc(me().name)} · ${ROLES[me().role]}` }),
+    rowBtn({ attrs: 'id="resetBtn"', title: 'Reset practice data', line: 'Puts back the made-up examples', chev: false }),
+    rowBtn({ attrs: 'id="signOutBtn"', title: 'Sign out', line: 'Also clears the practice data', chev: false }),
+  ];
+  const list = (cls, items) => `<ul class="${cls}">${items.map((r) => `<li>${r}</li>`).join('')}</ul>`;
+  return lead + urgent + list('list', main) + list('list minor', minor);
 }
 
 function boardUpload() {
   const u = todayBoard();
   const err = boardMsg ? `<p class="err on" id="boardErr" role="alert">${esc(boardMsg)}</p>` : '';
-  const keep = '<p class="keep">Practice only: the file stays on this phone and is gone when you close the app. Don’t photograph names or customer details.</p>';
-  if (!u) return `<div class="upload"><button class="btn wide big" type="button" id="boardAdd">Add today’s board</button><p class="prompt">Take a photo of the board, or pick a photo or PDF. Up to ${MAX_MB} MB.</p>${err}${keep}</div>`;
+  const keep = '<p class="keep">Practice only: the file stays on this phone and is gone when you close the app. ' +
+    'Don’t photograph names or customer details.</p>';
+  if (!u) {
+    return '<div class="upload"><button class="btn wide big" type="button" id="boardAdd">Add today’s board</button>' +
+      `<p class="prompt">Take a photo of the board, or pick a photo or PDF. Up to ${MAX_MB} MB.</p>${err}${keep}</div>`;
+  }
   const shown = u.type === PDF
-    ? `<div class="file">${svg('doc')}<span class="txt"><b>${esc(u.name)}</b><small>PDF · ${size(u.size)}</small></span><button class="btn" type="button" id="boardOpen" aria-label="Open ${esc(u.name)}">Open</button></div>`
+    ? `<div class="file">${svg('doc')}${words(esc(u.name), `PDF · ${size(u.size)}`)}` +
+      `<button class="btn" type="button" id="boardOpen" aria-label="Open ${esc(u.name)}">Open</button></div>`
     : `<img class="board-img" id="boardImg" src="${esc(fileUrl(u))}" alt="Photo of today’s bridge board">`;
-  return `<div class="upload"><span class="lbl">Today’s board</span>${shown}${by(u.by, `added at ${time(u.at)}`)}<div class="pair"><button class="btn" type="button" id="boardReplace">Replace</button><button class="btn" type="button" id="boardRemove">Remove</button></div>${err}${keep}</div>`;
+  const pair = '<div class="pair"><button class="btn" type="button" id="boardReplace">Replace</button>' +
+    '<button class="btn" type="button" id="boardRemove">Remove</button></div>';
+  return `<div class="upload"><span class="lbl">Today’s board</span>${shown}${by(u.by, `added at ${time(u.at)}`)}${pair}${err}${keep}</div>`;
 }
 
 function boardView(d) {
@@ -316,29 +370,44 @@ function boardView(d) {
 
 function todoView(d) {
   const share = d.todos.length ? d.done.length / d.todos.length : 0;
-  const head = d.todos.length ? `<div class="progress"><b class="num">${d.done.length} of ${d.todos.length} done</b><span class="bar" aria-hidden="true"><i data-p="${share}"></i></span></div>` : '';
+  const bar = `<span class="bar" aria-hidden="true"><i data-p="${share}"></i></span>`;
+  const head = d.todos.length ? `<div class="progress"><b class="num">${d.done.length} of ${d.todos.length} done</b>${bar}</div>` : '';
+  const openRow = (t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.by)}</span>` +
+    `<button class="btn go" type="button" data-done="${t.id}" aria-label="Done: ${esc(t.text)}">Done</button></li>`;
+  const doneRow = (t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.done.by, `done at ${time(t.done.at)}`)}</span>` +
+    `<button class="btn" type="button" data-undone="${t.id}" aria-label="Put back: ${esc(t.text)}">Put back</button></li>`;
   const open = d.open.length
-    ? `<ul class="list">${d.open.map((t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.by)}</span><button class="btn go" type="button" data-done="${t.id}" aria-label="Done: ${esc(t.text)}">Done</button></li>`).join('')}</ul>`
+    ? `<ul class="list">${d.open.map(openRow).join('')}</ul>`
     : `<p class="empty">${d.todos.length ? 'No jobs left.' : 'No jobs yet.'}</p>`;
   const done = d.done.length
-    ? `<details class="done" id="doneGrp"${S.doneOpen ? ' open' : ''}><summary>Done today (${d.done.length})${svg('chev', 'i chev')}</summary><ul class="list">${d.done.map((t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.done.by, `done at ${time(t.done.at)}`)}</span><button class="btn" type="button" data-undone="${t.id}" aria-label="Put back: ${esc(t.text)}">Put back</button></li>`).join('')}</ul></details>`
+    ? `<details class="done" id="doneGrp"${S.doneOpen ? ' open' : ''}><summary>Done today (${d.done.length})${CHEV}</summary>` +
+      `<ul class="list">${d.done.map(doneRow).join('')}</ul></details>`
     : '';
   return head + open + done;
 }
 
 function whoView(d) {
-  const sw = (p) => canMark(p)
-    ? `<span class="seg" role="group" aria-label="${esc(p.name)}"><button type="button" data-in="${p.id}" aria-pressed="${p.status === 'in'}">In</button><button type="button" data-out="${p.id}" aria-pressed="${p.status === 'out'}">Out</button></span>`
-    : `<span class="state">${p.status === 'in' ? 'In' : 'Out'}</span>`;
-  const note = d.people.some((p) => !canMark(p)) ? `<p class="help">${me().role === 'Partner' ? 'You can mark only yourself in or out.' : `You can only mark people on the ${esc(floorName(me().floor))}.`}</p>` : '';
-  return d.people.length
-    ? `${note}<ul class="list">${d.people.map((p) => `<li class="row"><span class="txt"><b>${dot(p)}${esc(p.name)}${p.id === S.me ? ' (you)' : ''}</b><small>${ROLES[p.role]} · ${esc(p.team)}</small></span>${sw(p)}</li>`).join('')}</ul>`
-    : '<p class="empty">No one added for this team yet.</p>';
+  const inOut = (p) => (canMark(p)
+    ? seg(esc(p.name), segBtn(`data-in="${p.id}"`, p.status === 'in', 'In'), segBtn(`data-out="${p.id}"`, p.status === 'out', 'Out'))
+    : `<span class="state">${p.status === 'in' ? 'In' : 'Out'}</span>`);
+  const limit = me().role === 'Partner' ? 'You can mark only yourself in or out.' : `You can only mark people on the ${esc(floorName(me().floor))}.`;
+  const note = d.people.some((p) => !canMark(p)) ? `<p class="help">${limit}</p>` : '';
+  const row = (p) => `<li class="row">${words(`${dot(p)}${esc(p.name)}${p.id === S.me ? ' (you)' : ''}`, `${ROLES[p.role]} · ${esc(p.team)}`)}${inOut(p)}</li>`;
+  return d.people.length ? `${note}<ul class="list">${d.people.map(row).join('')}</ul>` : '<p class="empty">No one added for this team yet.</p>';
 }
 
+function issueItem(i) {
+  const T = TYPES[i.type];
+  const urgent = isUrgent(i);
+  const l = urgent && leadNow();
+  return `<li class="issue${urgent ? ' urgent' : ''}">` +
+    `<div class="top"><span class="kind">${svg(T.icon)}${T.label}</span><span class="sev">${i.sev}</span><span class="place">${esc(i.where)}</span></div>` +
+    `<p>${esc(i.text)}</p>${l ? `<span class="go-to">${tellLead(l)}</span>` : ''}` +
+    `<div class="foot">${by(i.by, time(i.at))}<button class="btn" type="button" data-sort="${i.id}">Mark sorted</button></div></li>`;
+}
 function issuesView(d) {
   return d.issues.length
-    ? `<ul class="list">${d.issues.map((i) => { const T = TYPES[i.type]; const l = isUrgent(i) && leadNow(); return `<li class="issue${isUrgent(i) ? ' urgent' : ''}"><div class="top"><span class="kind">${svg(T.icon)}${T.label}</span><span class="sev">${i.sev}</span><span class="place">${esc(i.where)}</span></div><p>${esc(i.text)}</p>${l ? `<span class="go-to">${tellLead(l)}</span>` : ''}<div class="foot">${by(i.by, time(i.at))}<button class="btn" type="button" data-sort="${i.id}">Mark sorted</button></div></li>`; }).join('')}</ul>`
+    ? `<ul class="list">${d.issues.map(issueItem).join('')}</ul>`
     : '<p class="empty">No issues on this floor. Spot one? Tap Add issue.</p>';
 }
 
@@ -346,9 +415,9 @@ function checkRow(kind, x, can) {
   const got = markOf(kind, x.k);
   const id = `${kind}:${x.k}`;
   const ctl = can
-    ? `<span class="seg" role="group" aria-label="${x.t}"><button type="button" data-ok="${id}" aria-pressed="${got === 'ok'}">OK</button><button type="button" class="bad" data-problem="${id}" aria-pressed="${got === 'problem'}">Problem</button></span>`
+    ? seg(x.t, segBtn(`data-ok="${id}"`, got === 'ok', 'OK'), segBtn(`class="bad" data-problem="${id}"`, got === 'problem', 'Problem'))
     : `<span class="state${got === 'problem' ? ' bad' : ''}">${got === 'ok' ? 'OK' : got === 'problem' ? 'Problem' : 'Not yet'}</span>`;
-  return `<li class="row check"><span class="txt"><b>${x.t}</b><small>${got === 'problem' ? 'Problem: on Floor issues' : x.s}</small></span>${ctl}</li>`;
+  return `<li class="row check">${words(x.t, got === 'problem' ? 'Problem: on Floor issues' : x.s)}${ctl}</li>`;
 }
 
 function checkBlock(kind, may) {
@@ -360,25 +429,28 @@ function checkBlock(kind, may) {
   if (kind === 'fire') rows.push(checkRow('alarm', ALARM, can));
   const left = checksLeft(kind);
   const status = done
-    ? `<div class="status done"><b>${checkLine(kind)}</b><span class="by">Completed by&nbsp;${dot(person(done.by))}${esc(person(done.by).name)}</span></div>`
+    ? `<div class="status done"><b>${checkLine(kind)}</b>` +
+      `<span class="by">Completed by&nbsp;${dot(person(done.by))}${esc(person(done.by).name)}</span></div>`
     : `<div class="status"><b>Not done today</b><small>${left ? `${plural(left, 'check')} to mark` : `All marked. Tap ${C.doneBtn}.`}</small></div>`;
-  const foot = !can ? '' : `<div class="finish"><button class="btn go wide big" type="button" data-finish="${kind}">${C.doneBtn}</button>${nudge === kind && left ? `<p class="err on" role="alert">Mark the ${plural(left, 'check')} still left first.</p>` : ''}</div>`;
+  const warn = nudge === kind && left ? `<p class="err on" role="alert">Mark the ${plural(left, 'check')} still left first.</p>` : '';
+  const foot = can ? `<div class="finish"><button class="btn go wide big" type="button" data-finish="${kind}">${C.doneBtn}</button>${warn}</div>` : '';
   return `<h2 class="sub">${C.title}</h2>${status}<ul class="list">${rows.join('')}</ul>${foot}`;
 }
 
 function safetyView() {
   const may = canCheck();
-  const note = may ? '' : `<p class="help">You can only do checks for the ${esc(floorName(me().floor))}. This shows how the ${esc(floorName(S.floor))} is doing.</p>`;
+  const note = may ? '' : `<p class="help">You can only do checks for the ${esc(floorName(me().floor))}. ` +
+    `This shows how the ${esc(floorName(S.floor))} is doing.</p>`;
   return note + checkBlock('walk', may) + checkBlock('fire', may);
 }
 
 const VIEWS = { board: boardView, todo: todoView, who: whoView, issues: issuesView, safety: safetyView };
 
-/* Redraw the screen, keeping keyboard and screen-reader focus on the same control where it still exists. */
 /* Row buttons that take a row off its list (Done, Put back, Mark sorted): a quick second tap is ignored and the row fades as it leaves */
 const LEAVE_KEYS = ['data-done', 'data-undone', 'data-sort'];
 const attrSel = (keys) => keys.map((k) => `[${k}]`).join(', ');
 const LEAVE_SEL = attrSel(LEAVE_KEYS);
+/* Redraw the screen, keeping keyboard and screen-reader focus on the same control where it still exists. */
 const FOCUS_KEYS = ['data-go', 'data-add', ...LEAVE_KEYS, 'data-in', 'data-out', 'data-ok', 'data-problem', 'data-finish'];
 const onScreen = (el) => !!el && el !== document.body && ($('app').contains(el) || $('dock').contains(el));
 function focusKey(el) {
@@ -420,7 +492,7 @@ function go(view, { push = true } = {}) {
   if (push) history.pushState({ view }, '');
   render();
   window.scrollTo(0, 0);
-  $('title').focus({ preventScroll: true });
+  focusTitle();
   screenIn(view === 'home' ? -1 : 1);
 }
 window.addEventListener('popstate', () => {
@@ -458,7 +530,7 @@ $('undoBtn').addEventListener('click', () => {
   undoFn();
   render();
   toast('Undone.');
-  $('title').focus({ preventScroll: true });
+  focusTitle();
 });
 const snap = () => structuredClone(S);
 /* Every change can be undone once. Undo keeps you on the screen you are on, so the screen and Back stay in step. */
@@ -575,27 +647,60 @@ $('sheet').addEventListener('click', (e) => { if (e.target.closest('[data-close]
   grab.addEventListener('pointercancel', end);
 }
 
-const pressGroup = (el) => { for (const b of el.parentElement.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed', String(b === el)); };
-const textField = (label, example, what) => `<label class="lbl" for="f-text">${label}</label><textarea id="f-text" placeholder="${example}" spellcheck="false" autocomplete="off" aria-describedby="f-prompt"></textarea><p class="prompt" id="f-prompt">Never write why someone is off or moved, or anything about health.</p><p class="warn" id="f-warn">This may be health information. Take it out, or take out any names and tap Save again.</p><p class="err" id="f-err">Please type what the ${what} is.</p><p class="sr" id="f-live" aria-live="assertive"></p>`;
+const pressGroup = (el) => {
+  for (const b of el.parentElement.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed', String(b === el));
+};
+/* Sheet markup used again and again: the title (focused when there is nothing better), options, and the button rows */
+const sheetHead = (title, help) => `<h2 id="sheetTitle" tabindex="-1">${title}</h2>${help === undefined ? '' : `<p class="help">${help}</p>`}`;
+const optBtn = (attrs, on, label, first = false) =>
+  `<button class="opt" type="button" ${attrs} aria-pressed="${on}"${first ? ' data-first' : ''}>${label}</button>`;
+const cancelRow = (label = 'Cancel') => `<div class="actions"><button class="btn wide big" type="button" data-close>${label}</button></div>`;
+const textField = (label, example, what) =>
+  `<label class="lbl" for="f-text">${label}</label>` +
+  `<textarea id="f-text" placeholder="${example}" spellcheck="false" autocomplete="off" aria-describedby="f-prompt"></textarea>` +
+  '<p class="prompt" id="f-prompt">Never write why someone is off or moved, or anything about health.</p>' +
+  '<p class="warn" id="f-warn">This may be health information. Take it out, or take out any names and tap Save again.</p>' +
+  `<p class="err" id="f-err">Please type what the ${what} is.</p>` +
+  '<p class="sr" id="f-live" aria-live="assertive"></p>';
 /* Cancel left, main action right: the same order as Home's dock, and in thumb reach */
-const saveRow = (label = 'Save') => `<div class="actions pair"><button class="btn wide big" type="button" data-close>Cancel</button><button class="btn primary wide big" type="button" id="f-save">${label}</button></div>`;
+const saveRow = (label = 'Save') =>
+  '<div class="actions pair"><button class="btn wide big" type="button" data-close>Cancel</button>' +
+  `<button class="btn primary wide big" type="button" id="f-save">${label}</button></div>`;
 function readText(onOk) {
   if (!sheetOpen()) return;
   const ta = $('f-text');
   const v = ta.value.trim();
-  const say = (el, on) => { $(el).classList.toggle('on', on); if (on) $('f-live').textContent = $(el).textContent; };
+  const say = (el, on) => {
+    $(el).classList.toggle('on', on);
+    if (on) $('f-live').textContent = $(el).textContent;
+  };
   say('f-err', !v);
-  if (!v) { ta.focus(); return; }
-  if (HEALTH.test(v) && ta.dataset.warned !== v) { ta.dataset.warned = v; say('f-warn', true); ta.focus(); return; }
+  if (!v) {
+    ta.focus();
+    return;
+  }
+  if (HEALTH.test(v) && ta.dataset.warned !== v) {
+    ta.dataset.warned = v;
+    say('f-warn', true);
+    ta.focus();
+    return;
+  }
   onOk(v);
 }
 /* Editing the text clears old warnings */
-document.addEventListener('input', (e) => { if (e.target.id === 'f-text') { $('f-err').classList.remove('on'); if (e.target.value.trim() !== e.target.dataset.warned) $('f-warn').classList.remove('on'); } });
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'f-text') return;
+  $('f-err').classList.remove('on');
+  if (e.target.value.trim() !== e.target.dataset.warned) $('f-warn').classList.remove('on');
+});
 function onSave(fn) { $('f-save').addEventListener('click', () => { if (sheetOpen()) fn(); }); }
 
 function addPicker() {
-  const opt = (k, icon, title, line) => `<li><button class="row" type="button" data-pick="${k}"${k === 'issue' ? ' data-first' : ''}>${svg(icon)}<span class="txt"><b>${title}</b><small>${line}</small></span>${svg('chev', 'i chev')}</button></li>`;
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">What do you want to add?</h2><ul class="list">${opt('issue', 'issue', 'An issue', 'Hazard, recall, check, move')}${opt('job', 'todo', 'A job', 'For your team’s list')}${opt('message', 'board', 'A message', 'For the Bridge board')}</ul><div class="actions"><button class="btn wide big" type="button" data-close>Cancel</button></div>`);
+  const opt = (k, icon, title, line) => `<li>${rowBtn({ attrs: `data-pick="${k}"${k === 'issue' ? ' data-first' : ''}`, lead: svg(icon), title, line })}</li>`;
+  const opts = opt('issue', 'issue', 'An issue', 'Hazard, recall, check, move') +
+    opt('job', 'todo', 'A job', 'For your team’s list') +
+    opt('message', 'board', 'A message', 'For the Bridge board');
+  openSheet(`${sheetHead('What do you want to add?')}<ul class="list">${opts}</ul>${cancelRow()}`);
   $('sheetBody').querySelector('.list').addEventListener('click', (e) => {
     const b = e.target.closest('[data-pick]');
     if (b) ADD[b.dataset.pick]();
@@ -606,8 +711,13 @@ const PICK_PAUSE_MS = 180;
 function filterSheet() {
   let f = S.floor;
   let t = S.team;
-  const teamsHtml = () => `<button class="opt" type="button" data-team="" aria-pressed="${!t}">All teams</button>` + FLOORS.find((x) => x.id === f).teams.map((n) => `<button class="opt" type="button" data-team="${esc(n)}" aria-pressed="${t === n}">${esc(n)}</button>`).join('');
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">What do you want to see?</h2><p class="help">Pick your floor, then tap your team to apply it.</p><span class="lbl">Floor</span><div class="opts" id="o-floor">${FLOORS.map((x) => `<button class="opt" type="button" data-floor="${x.id}" aria-pressed="${x.id === f}"${x.id === f ? ' data-first' : ''}>${esc(x.name)}</button>`).join('')}</div><span class="lbl">Team</span><div class="opts" id="o-team">${teamsHtml()}</div><div class="actions"><button class="btn wide big" type="button" data-close>Cancel</button></div>`);
+  const teamsHtml = () => optBtn('data-team=""', !t, 'All teams') +
+    FLOORS.find((x) => x.id === f).teams.map((n) => optBtn(`data-team="${esc(n)}"`, t === n, esc(n))).join('');
+  const floors = FLOORS.map((x) => optBtn(`data-floor="${x.id}"`, x.id === f, esc(x.name), x.id === f)).join('');
+  openSheet(sheetHead('What do you want to see?', 'Pick your floor, then tap your team to apply it.') +
+    `<span class="lbl">Floor</span><div class="opts" id="o-floor">${floors}</div>` +
+    `<span class="lbl">Team</span><div class="opts" id="o-team">${teamsHtml()}</div>` +
+    cancelRow());
   $('o-floor').addEventListener('click', (e) => {
     const b = e.target.closest('[data-floor]');
     if (!b || pending) return;
@@ -633,21 +743,51 @@ function filterSheet() {
 /* pre (from Safety checks): kind, place and text filled in, for the whole floor, and back to Safety checks
    after saving. pre.then runs inside the same change, so one Undo takes back both the issue and the mark. */
 function issueSheet(pre = {}) {
-  let type = pre.type || 'hazard';
+  let type = pre.type ?? 'hazard';
   let sev = defaultSev(type);
   let sevTouched = false;
   const team = pre.where ? '' : S.team;
   const base = [team ? `${team} area` : floorName(S.floor), 'Stockroom', 'Fitting rooms', 'Escalator', 'Tills'];
   const areas = pre.where ? [pre.where, ...base.filter((a) => a !== pre.where)] : base;
   let where = areas[0];
-  const sevs = () => SEVS.map((x) => `<button class="opt" type="button" data-sev="${x}" aria-pressed="${x === sev}">${x}</button>`).join('');
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add an issue</h2><p class="help">${pre.help ? esc(pre.help) : `For ${esc(scopeName())}.`}</p><span class="lbl">What kind?</span><div class="opts" id="o-type">${TYPE_ORDER.map((k) => `<button class="opt" type="button" data-type="${k}" aria-pressed="${k === type}">${TYPES[k].label}</button>`).join('')}</div><span class="lbl">Where?</span><div class="opts" id="o-where">${areas.map((a, n) => `<button class="opt" type="button" data-where="${n}" aria-pressed="${n === 0}">${esc(a)}</button>`).join('')}</div><span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>${textField('What is it?', 'e.g. Spill by the towel wall', 'issue')}${saveRow()}`);
-  $('o-type').addEventListener('click', (e) => { const b = e.target.closest('[data-type]'); if (b) { type = b.dataset.type; pressGroup(b); if (!sevTouched) { sev = defaultSev(type); $('o-sev').innerHTML = sevs(); } } });
-  $('o-where').addEventListener('click', (e) => { const b = e.target.closest('[data-where]'); if (b) { where = areas[Number(b.dataset.where)]; pressGroup(b); } });
-  $('o-sev').addEventListener('click', (e) => { const b = e.target.closest('[data-sev]'); if (b) { sev = b.dataset.sev; sevTouched = true; pressGroup(b); } });
+  const sevs = () => SEVS.map((x) => optBtn(`data-sev="${x}"`, x === sev, x)).join('');
+  const types = TYPE_ORDER.map((k) => optBtn(`data-type="${k}"`, k === type, TYPES[k].label)).join('');
+  const places = areas.map((a, n) => optBtn(`data-where="${n}"`, n === 0, esc(a))).join('');
+  openSheet(sheetHead('Add an issue', pre.help ? esc(pre.help) : `For ${esc(scopeName())}.`) +
+    `<span class="lbl">What kind?</span><div class="opts" id="o-type">${types}</div>` +
+    `<span class="lbl">Where?</span><div class="opts" id="o-where">${places}</div>` +
+    `<span class="lbl">How urgent?</span><div class="opts" id="o-sev">${sevs()}</div>` +
+    textField('What is it?', 'e.g. Spill by the towel wall', 'issue') +
+    saveRow());
+  $('o-type').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-type]');
+    if (!b) return;
+    type = b.dataset.type;
+    pressGroup(b);
+    if (!sevTouched) {
+      sev = defaultSev(type);
+      $('o-sev').innerHTML = sevs();
+    }
+  });
+  $('o-where').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-where]');
+    if (!b) return;
+    where = areas[Number(b.dataset.where)];
+    pressGroup(b);
+  });
+  $('o-sev').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sev]');
+    if (!b) return;
+    sev = b.dataset.sev;
+    sevTouched = true;
+    pressGroup(b);
+  });
   if (pre.text) $('f-text').value = pre.text;
   onSave(() => readText((v) => {
-    change(() => { S.issues.unshift({ id: uid(), floor: S.floor, team, type, where, sev, text: v, by: S.me, at: Date.now(), open: true }); if (pre.then) pre.then(); }, pre.msg || `${TYPES[type].label} added.`);
+    change(() => {
+      S.issues.unshift({ id: uid(), floor: S.floor, team, type, where, sev, text: v, by: S.me, at: Date.now(), open: true });
+      pre.then?.();
+    }, pre.msg ?? `${TYPES[type].label} added.`);
     closeSheet(pre.then ? {} : { next: 'issues' });
   }));
 }
@@ -655,7 +795,7 @@ function issueSheet(pre = {}) {
 /* Problem on a check: the ordinary Add issue sheet, filled in. Cancel leaves the check unmarked. */
 function problemSheet(kind, x) {
   issueSheet({
-    type: x.type || 'hazard', where: x.where, text: x.problem,
+    type: x.type ?? 'hazard', where: x.where, text: x.problem,
     help: `${x.t}: problem. It goes on Floor issues for the whole ${floorName(S.floor)}. Change the words if you need to.`,
     msg: 'Problem added to Floor issues.',
     then: () => { needRec(kind).marks[x.k] = 'problem'; nudge = null; },
@@ -663,7 +803,7 @@ function problemSheet(kind, x) {
 }
 
 function jobSheet() {
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add a job</h2><p class="help">For ${esc(scopeName())}.</p>${textField('What needs doing?', 'e.g. Re-fold the towel wall', 'job')}${saveRow()}`);
+  openSheet(sheetHead('Add a job', `For ${esc(scopeName())}.`) + textField('What needs doing?', 'e.g. Re-fold the towel wall', 'job') + saveRow());
   onSave(() => readText((v) => {
     change(() => S.todos.unshift({ id: uid(), floor: S.floor, team: S.team, text: v, by: S.me, done: null }), 'Job added.');
     closeSheet({ next: 'todo' });
@@ -671,7 +811,8 @@ function jobSheet() {
 }
 
 function messageSheet() {
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Add a message</h2><p class="help">For the Bridge board, ${esc(scopeName())}.</p>${textField('Message', 'e.g. Delivery at 11, two to the dock', 'message')}${saveRow()}`);
+  openSheet(sheetHead('Add a message', `For the Bridge board, ${esc(scopeName())}.`) +
+    textField('Message', 'e.g. Delivery at 11, two to the dock', 'message') + saveRow());
   onSave(() => readText((v) => {
     change(() => S.board.unshift({ id: uid(), floor: S.floor, team: S.team, text: v, by: S.me, at: Date.now() }), 'Message added.');
     closeSheet({ next: 'board' });
@@ -682,15 +823,33 @@ const ADD = { pick: addPicker, issue: issueSheet, job: jobSheet, message: messag
 
 function meSheet() {
   let c = me().c;
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Your colour</h2><p class="help">It shows beside your name on the jobs and notes you add.</p><div class="swatches" id="o-col">${COLOURS.map((x, n) => `<button class="swatch" type="button" data-c="${x}" aria-pressed="${x === c}" aria-label="${COLOUR_NAMES[n]}"${x === c ? ' data-first' : ''}></button>`).join('')}</div>${saveRow('Use this colour')}`);
-  $('o-col').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { c = b.dataset.c; pressGroup(b); } });
-  onSave(() => { closeSheet(); if (c !== me().c) change(() => { person(S.me).c = c; }, 'Your colour is updated.'); });
+  const swatch = (x, n) =>
+    `<button class="swatch" type="button" data-c="${x}" aria-pressed="${x === c}" aria-label="${COLOUR_NAMES[n]}"${x === c ? ' data-first' : ''}></button>`;
+  openSheet(sheetHead('Your colour', 'It shows beside your name on the jobs and notes you add.') +
+    `<div class="swatches" id="o-col">${COLOURS.map(swatch).join('')}</div>` +
+    saveRow('Use this colour'));
+  $('o-col').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-c]');
+    if (!b) return;
+    c = b.dataset.c;
+    pressGroup(b);
+  });
+  onSave(() => {
+    closeSheet();
+    if (c !== me().c) change(() => { person(S.me).c = c; }, 'Your colour is updated.');
+  });
 }
 
 /* Pick who you are: only team leaders and managers take part in the pilot */
 function signInSheet() {
   const leads = S.people.filter((p) => p.role === 'TL' || p.role === 'TM');
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Who are you today?</h2><p class="help">Practice only. Everyone here is made up.</p><ul class="list" id="o-me">${leads.map((p, n) => `<li><button class="row" type="button" data-me="${p.id}"${n ? '' : ' data-first'}>${dot(p)}<span class="txt"><b>${esc(p.name)}</b><small>${ROLES[p.role]} · ${p.role === 'TM' ? 'All teams' : esc(p.team)}, ${esc(floorName(p.floor))}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul><div class="actions"><button class="btn wide big" type="button" data-close>Cancel</button></div>`);
+  const row = (p, n) => `<li>${rowBtn({
+    attrs: `data-me="${p.id}"${n ? '' : ' data-first'}`, lead: dot(p), title: esc(p.name),
+    line: `${ROLES[p.role]} · ${p.role === 'TM' ? 'All teams' : esc(p.team)}, ${esc(floorName(p.floor))}`,
+  })}</li>`;
+  openSheet(sheetHead('Who are you today?', 'Practice only. Everyone here is made up.') +
+    `<ul class="list" id="o-me">${leads.map(row).join('')}</ul>` +
+    cancelRow());
   $('o-me').addEventListener('click', (e) => {
     const b = e.target.closest('[data-me]');
     if (!b || !sheetOpen()) return;
@@ -701,22 +860,37 @@ function signInSheet() {
     signedIn = true;
     render();
     toast(`Signed in as ${p.name}.`);
-    $('title').focus({ preventScroll: true });
+    focusTitle();
   });
 }
 
 function rotaSheet() {
   const h = new Date().getHours();
   const list = S.rota[S.floor] ?? [];
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Service lead today</h2><p class="help">${esc(floorName(S.floor))}. Each hour one team leader or manager is the person to go to first.</p><ul class="sum rota">${list.map((x) => `<li${x.h === h ? ' class="now" aria-current="time"' : ''}><span class="num">${clock(x.h)} to ${clock(x.h + 1)}</span>${by(x.by)}${x.h === h ? '<b>Now</b>' : ''}</li>`).join('') || '<li>No rota for this floor yet.</li>'}</ul><div class="actions"><button class="btn wide big" type="button" data-close>Close</button></div>`);
-  const now = $('sheetBody').querySelector('.now');
-  if (now) now.scrollIntoView({ block: 'nearest' });
+  const row = (x) => `<li${x.h === h ? ' class="now" aria-current="time"' : ''}>` +
+    `<span class="num">${clock(x.h)} to ${clock(x.h + 1)}</span>${by(x.by)}${x.h === h ? '<b>Now</b>' : ''}</li>`;
+  openSheet(sheetHead('Service lead today', `${esc(floorName(S.floor))}. Each hour one team leader or manager is the person to go to first.`) +
+    `<ul class="sum rota">${list.map(row).join('') || '<li>No rota for this floor yet.</li>'}</ul>` +
+    cancelRow('Close'));
+  $('sheetBody').querySelector('.now')?.scrollIntoView({ block: 'nearest' });
 }
 
 function summarySheet() {
   const d = scoped();
-  openSheet(`<h2 id="sheetTitle" tabindex="-1">Hand over to the next shift</h2><p class="help">${esc(scopeName())}. This is what they will see first.</p><span class="lbl">${plural(d.open.length, 'job')} still to do</span><ul class="sum">${d.open.map((t) => `<li>${esc(t.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">${plural(d.issues.length, 'open issue')}</span><ul class="sum">${d.issues.map((i) => `<li${isUrgent(i) ? ' class="urgent"' : ''}><b>${TYPES[i.type].label}${isUrgent(i) ? ', needs action now' : ''}:</b> ${esc(i.text)}</li>`).join('') || '<li>None.</li>'}</ul><span class="lbl">Who’s in</span><ul class="sum"><li>${d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'}</li></ul><span class="lbl">Safety checks</span><ul class="sum"><li>${checkLine('walk')}</li><li>${checkLine('fire')}</li></ul>${saveRow('Hand over')}`);
-  onSave(() => { closeSheet(); toast('Handed over. Thank you. The next shift sees this first.'); });
+  const sum = (items) => `<ul class="sum">${items.join('') || '<li>None.</li>'}</ul>`;
+  const issue = (i) => (isUrgent(i)
+    ? `<li class="urgent"><b>${TYPES[i.type].label}, needs action now:</b> ${esc(i.text)}</li>`
+    : `<li><b>${TYPES[i.type].label}:</b> ${esc(i.text)}</li>`);
+  openSheet(sheetHead('Hand over to the next shift', `${esc(scopeName())}. This is what they will see first.`) +
+    `<span class="lbl">${plural(d.open.length, 'job')} still to do</span>${sum(d.open.map((t) => `<li>${esc(t.text)}</li>`))}` +
+    `<span class="lbl">${plural(d.issues.length, 'open issue')}</span>${sum(d.issues.map(issue))}` +
+    `<span class="lbl">Who’s in</span>${sum([`<li>${d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'}</li>`])}` +
+    `<span class="lbl">Safety checks</span>${sum([`<li>${checkLine('walk')}</li>`, `<li>${checkLine('fire')}</li>`])}` +
+    saveRow('Hand over'));
+  onSave(() => {
+    closeSheet();
+    toast('Handed over. Thank you. The next shift sees this first.');
+  });
 }
 
 /* ---------- Taps ---------- */
@@ -736,8 +910,8 @@ document.addEventListener('click', (e) => {
   if (el('#meBtn')) { meSheet(); return; }
   if (el('#leadBtn')) { rotaSheet(); return; }
   if (el('#signInBtn')) { signInSheet(); return; }
-  if (el('#signOutBtn')) { S = seed(); signedIn = false; history.replaceState({ view: 'home' }, ''); render(); toast('Signed out. Practice data cleared.'); $('title').focus({ preventScroll: true }); return; }
-  if (el('#resetBtn')) { const before = snap(); S = { ...seed(), view: S.view, me: S.me, floor: S.floor, team: S.team }; render(); toast('Practice data reset.', () => restore(before)); return; }
+  if (el('#signOutBtn')) { signOut(); return; }
+  if (el('#resetBtn')) { resetData(); return; }
   /* A quick second tap would land on the next row's button as the list redraws: ignore it */
   if (el(LEAVE_SEL)) {
     if (performance.now() < calmUntil) return;
@@ -754,8 +928,16 @@ document.addEventListener('click', (e) => {
     change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = null; }, 'Job back on the list.');
     return;
   }
-  if ((b = el('[data-in]'))) { const p = person(b.dataset.in); if (canMark(p) && p.status !== 'in') change(() => { p.status = 'in'; }, `${p.name} marked in.`); return; }
-  if ((b = el('[data-out]'))) { const p = person(b.dataset.out); if (canMark(p) && p.status !== 'out') change(() => { p.status = 'out'; }, `${p.name} marked out.`); return; }
+  if ((b = el('[data-in]'))) {
+    const p = person(b.dataset.in);
+    if (canMark(p) && p.status !== 'in') change(() => { p.status = 'in'; }, `${p.name} marked in.`);
+    return;
+  }
+  if ((b = el('[data-out]'))) {
+    const p = person(b.dataset.out);
+    if (canMark(p) && p.status !== 'out') change(() => { p.status = 'out'; }, `${p.name} marked out.`);
+    return;
+  }
   if ((b = el('[data-sort]'))) {
     const id = b.dataset.sort;
     change(() => { const i = S.issues.find((x) => x.id === id); if (i) i.open = false; }, 'Issue marked sorted.');
@@ -782,9 +964,34 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (el('#boardAdd, #boardReplace')) { $('boardFile').click(); return; }
-  if (el('#boardOpen')) { const u = todayBoard(); if (u) window.open(fileUrl(u), '_blank', 'noopener'); return; }
-  if (el('#boardRemove')) { const u = todayBoard(); boardMsg = ''; if (u) change(() => { S.uploads = S.uploads.filter((x) => x.id !== u.id); }, 'Board removed.'); }
+  if (el('#boardOpen')) {
+    const u = todayBoard();
+    if (u) window.open(fileUrl(u), '_blank', 'noopener');
+    return;
+  }
+  if (el('#boardRemove')) {
+    const u = todayBoard();
+    boardMsg = '';
+    if (u) change(() => { S.uploads = S.uploads.filter((x) => x.id !== u.id); }, 'Board removed.');
+  }
 });
+
+/* Sign out: back to the practice sign-in with fresh made-up data (nothing is kept) */
+function signOut() {
+  S = seed();
+  signedIn = false;
+  history.replaceState({ view: 'home' }, '');
+  render();
+  toast('Signed out. Practice data cleared.');
+  focusTitle();
+}
+/* Reset: fresh made-up data, staying signed in as the same person on the same screen. Undo puts the old data back. */
+function resetData() {
+  const before = snap();
+  S = { ...seed(), view: S.view, me: S.me, floor: S.floor, team: S.team };
+  render();
+  toast('Practice data reset.', () => restore(before));
+}
 
 /* The file input sits outside the screen (in index.html), so a redraw while the camera is open cannot lose the file.
    accept= is only a hint: the type and size are checked here. No capture attribute, so a PDF can be chosen too. */
@@ -913,7 +1120,9 @@ function motionAfter(m) {
   if (m.keys.size) for (const el of fresh) fadeIn(el);
   COUNTS.forEach((q, n) => { const el = $('view').querySelector(q); if (el && known(m.counts[n]) && el.textContent !== m.counts[n]) fadeIn(el); });
   const bar = $('view').querySelector('.bar i');
-  if (bar && known(m.bar) && bar.dataset.p !== m.bar) play(bar, [{ transform: `scaleX(${m.bar})` }, { transform: `scaleX(${bar.dataset.p})` }], '--dur-slow', '--ease-out');
+  if (bar && known(m.bar) && bar.dataset.p !== m.bar) {
+    play(bar, [{ transform: `scaleX(${m.bar})` }, { transform: `scaleX(${bar.dataset.p})` }], '--dur-slow', '--ease-out');
+  }
   if (m.leaving && !m.leaving.li.isConnected) ghost(m.leaving);
   leaving = null;
 }
