@@ -256,14 +256,22 @@ function homeView(d) {
     ['todo', todoLine],
     ['who', d.people.length ? `${d.ins} of ${d.people.length} in` : 'No one added yet'],
     ['issues', d.issues.length ? `${d.issues.length} open` : 'None open'],
-    ['safety', `${checkLine('walk')}<br>${checkLine('fire')}`],
   ];
+  /* Safety checks come first in the day: until both are done they take the red card at the top,
+     and urgent issues show in red on the Floor issues row instead. Once done, the row sits in the list. */
+  const checksDue = ['walk', 'fire'].some((k) => !(checkRec(k) && checkRec(k).done));
+  if (!checksDue) rows.push(['safety', `${checkLine('walk')}<br>${checkLine('fire')}`]);
   const l = leadNow();
   const lead = `<button class="row lead" type="button" id="leadBtn"><span class="txt"><b>${leadLine()}</b><small>${!l ? `Next lead from ${clock(OPEN_H)}. Tap for the rota.` : l.by === S.me ? 'Others tell you first. Tap for the rota.' : 'Tell them first if something is urgent. Tap for the rota.'}</small></span>${svg('chev', 'i chev')}</button>`;
-  const urgent = d.urgent.length
+  const dueLine = (k) => (checkRec(k) && checkRec(k).done ? checkLine(k) : `${CHECKS[k].short}: ${plural(checksLeft(k), 'check')} left`);
+  const urgent = checksDue
+    ? `<button class="row urgent safety" type="button" data-go="safety">${svg(SECTIONS.safety.icon)}<span class="txt"><b>Safety checks not done</b><small>${dueLine('walk')}<br>${dueLine('fire')}<br>Do these first thing.</small></span>${svg('chev', 'i chev')}</button>`
+    : d.urgent.length
     ? `<button class="row urgent" type="button" data-go="issues">${svg('issue')}<span class="txt"><b>${plural(d.urgent.length, 'issue needs', 'issues need')} action now</b><small>${d.urgent.slice(0, 2).map((i) => `${TYPES[i.type].label} · ${esc(i.where)}`).join('<br>')}${d.urgent.length > 2 ? `<br>and ${d.urgent.length - 2} more` : ''}${l ? `<br>${tellLead(l)}` : ''}</small></span>${svg('chev', 'i chev')}</button>`
     : '';
-  return `${lead}${urgent}<ul class="list">${rows.map(([k, line]) => `<li><button class="row" type="button" data-go="${k}">${svg(SECTIONS[k].icon)}<span class="txt"><b>${SECTIONS[k].title}</b><small>${line}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul>
+  const hot = (k) => k === 'issues' && checksDue && d.urgent.length;
+  if (checksDue && d.urgent.length) rows[3][1] = `${plural(d.urgent.length, 'needs', 'need')} action now · ${d.issues.length} open`;
+  return `${lead}${urgent}<ul class="list">${rows.map(([k, line]) => `<li><button class="row${hot(k) ? ' hot' : ''}" type="button" data-go="${k}">${svg(SECTIONS[k].icon)}<span class="txt"><b>${SECTIONS[k].title}</b><small>${line}</small></span>${svg('chev', 'i chev')}</button></li>`).join('')}</ul>
   <ul class="list minor"><li><button class="row" type="button" id="meBtn">${dot(me())}<span class="txt"><b>Your colour</b><small>${esc(me().name)} · ${ROLES[me().role]}</small></span>${svg('chev', 'i chev')}</button></li><li><button class="row" type="button" id="resetBtn"><span class="txt"><b>Reset practice data</b><small>Puts back the made-up examples</small></span></button></li><li><button class="row" type="button" id="signOutBtn"><span class="txt"><b>Sign out</b><small>Also clears the practice data</small></span></button></li></ul>`;
 }
 
