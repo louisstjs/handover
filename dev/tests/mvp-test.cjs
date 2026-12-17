@@ -21,6 +21,7 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   p.on('request', (r) => { if (!r.url().startsWith(U)) foreign.push(r.url()); });
   await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => (window.__csp = window.__csp || []).push(e.violatedDirective + ' ' + e.blockedURI)));
   await p.goto(U); await p.waitForTimeout(800);
+  ok('not framed: the app shows', await p.evaluate(() => !document.documentElement.hidden && getComputedStyle(document.documentElement).display !== 'none'));
   ok('starts at practice sign-in', (await txt(p, 'h1')) === 'Handover' && (await txt(p, '#signInBtn')) === 'Sign in (practice)' && (await p.textContent('.view')).includes('In the real app you’ll sign in with your work account.'));
   await p.click('#signInBtn'); await p.waitForTimeout(350);
   ok('sign-in sheet lists only team leaders and managers, and asks for nothing typed', (await txt(p, '#sheetTitle')) === 'Who are you today?' && (await p.$$('[data-me]')).length === 6 && (await p.$$('#sheet input, #sheet textarea')).length === 0);
@@ -154,6 +155,7 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   await r.click('#dock [data-add="pick"]'); await r.waitForTimeout(300); await r.click('[data-pick="issue"]'); await r.waitForTimeout(300);
   await r.click('[data-sev="Low"]'); await r.click('[data-type="recall"]');
   ok('chosen urgency kept when type changes', (await r.getAttribute('[data-sev="Low"]', 'aria-pressed')) === 'true');
+  ok('the text box takes at most 500 characters', (await r.getAttribute('#f-text', 'maxlength')) === '500');
   await r.fill('#f-text', 'off sick'); await r.click('#f-save'); await r.fill('#f-text', 'Box left on stairs');
   ok('editing clears the health warning', !(await r.isVisible('#f-warn')));
   await r.click('#f-save'); await r.waitForTimeout(400);
@@ -199,6 +201,14 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
     ok('overnight: next day shows no old messages or done jobs', (await txt(n, '[data-go="board"] small')) === 'No messages yet' && (await txt(n, '[data-go="todo"] small')) === '4 jobs left · 0 done', await txt(n, '[data-go="todo"] small'));
     ok('overnight: yesterday\'s board file is gone and its URL freed', await n.evaluate(() => S.uploads.length === 0 && fileUrls.size === 0));
     await nc.close();
+  }
+  /* Framed by another site: Pages can't send frame-ancestors, so the app hides itself and takes no clicks */
+  {
+    const fc = await b.newContext({ viewport: { width: 390, height: 844 } });
+    const f = await fc.newPage(); await f.setContent(`<iframe src="${U}" width="390" height="700"></iframe>`); await f.waitForTimeout(800);
+    const fr = f.frames().find((x) => x.url().startsWith(U));
+    ok('framed by another page: the app hides itself and takes no clicks', !!fr && (await fr.evaluate(() => document.documentElement.hidden && getComputedStyle(document.documentElement).display === 'none' && document.elementFromPoint(100, 100) === null)));
+    await fc.close();
   }
   const c2 = await b.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: RM ? 'reduce' : 'no-preference' });
   const s1 = await c2.newPage(); await s1.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: false }));

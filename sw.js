@@ -27,11 +27,17 @@ self.addEventListener('fetch', (e) => {
   /* Only this app's own http(s) files. A board photo or PDF is a blob: URL held in memory and is never stored here. */
   const url = new URL(req.url);
   if (req.method !== 'GET' || !/^https?:$/.test(url.protocol) || url.origin !== self.location.origin) return;
+  /* Offline, app.js?anything still finds app.js. Online, only a plain request may update the stored copy,
+     so a request with a query string can never replace one of the app's own files. */
+  const plain = !url.search;
   url.search = '';
   const key = url.href;
   e.respondWith(fetch(req, { cache: 'no-cache' })
     .then((res) => {
-      if (res.ok && res.type === 'basic' && KEEP.has(key)) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(key, copy))); }
+      if (plain && res.ok && res.type === 'basic' && KEEP.has(key)) {
+        const copy = res.clone();
+        e.waitUntil(caches.open(CACHE).then((c) => c.put(key, copy)));
+      }
       return res;
     })
     .catch(() => caches.open(CACHE).then((c) => c.match(key).then((hit) => hit || (req.mode === 'navigate' ? c.match('index.html') : Response.error())))));

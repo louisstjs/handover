@@ -1,4 +1,8 @@
 'use strict';
+/* GitHub Pages cannot send frame-ancestors or X-Frame-Options, so a copy framed by another site hides itself
+   and cannot be clicked (clickjacking). At the top level nothing changes. */
+if (window.top !== window.self) document.documentElement.hidden = true;
+
 /* Handover practice app.
    All data is made up and lives in memory only: nothing is stored on the device or sent anywhere.
    Every piece of typed text goes through esc() before it reaches innerHTML. */
@@ -82,6 +86,8 @@ const MAX_MB = 10;
 const MAX_FILE = MAX_MB * 1024 * 1024;
 const PHOTO = /^image\/(jpeg|png|webp|gif|heic|heif|avif)$/;
 const PDF = 'application/pdf';
+/* The most anyone can type in one job, message or issue (the real version enforces it on the server too) */
+const MAX_TEXT = 500;
 /* A nudge, not a filter: it asks once before saving text that looks like health information. */
 const HEALTH = /\b(sick\w*|ill|illness\w*|unwell|poorly|stress\w*|hospital\w*|a&e|doctor\w*|gp|nurse|pregnan\w*|maternity|miscarr\w*|migraine\w*|covid|flu|virus|surgery|surgeries|mental|anxi\w*|depress\w*|panic|injur\w*|medic\w*|period\w*|cancer|chemo\w*|bereave\w*|funeral|therap\w*|counsell\w*|disab\w*|dentist|fit note)\b/i;
 
@@ -383,9 +389,9 @@ function todoView(d) {
   const bar = `<span class="bar" aria-hidden="true"><i data-p="${share}"></i></span>`;
   const head = d.todos.length ? `<div class="progress"><b class="num">${d.done.length} of ${d.todos.length} done</b>${bar}</div>` : '';
   const openRow = (t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.by)}</span>` +
-    `<button class="btn go" type="button" data-done="${t.id}" aria-label="Done: ${esc(t.text)}">Done</button></li>`;
+    `<button class="btn go" type="button" data-done="${esc(t.id)}" aria-label="Done: ${esc(t.text)}">Done</button></li>`;
   const doneRow = (t) => `<li class="row"><span class="txt"><b>${esc(t.text)}</b>${by(t.done.by, `done at ${time(t.done.at)}`)}</span>` +
-    `<button class="btn" type="button" data-undone="${t.id}" aria-label="Put back: ${esc(t.text)}">Put back</button></li>`;
+    `<button class="btn" type="button" data-undone="${esc(t.id)}" aria-label="Put back: ${esc(t.text)}">Put back</button></li>`;
   const open = d.open.length
     ? `<ul class="list">${d.open.map(openRow).join('')}</ul>`
     : `<p class="empty">${d.todos.length ? 'No jobs left.' : 'No jobs yet.'}</p>`;
@@ -398,7 +404,7 @@ function todoView(d) {
 
 function whoView(d) {
   const inOut = (p) => (canMark(p)
-    ? seg(esc(p.name), segBtn(`data-in="${p.id}"`, p.status === 'in', 'In'), segBtn(`data-out="${p.id}"`, p.status === 'out', 'Out'))
+    ? seg(esc(p.name), segBtn(`data-in="${esc(p.id)}"`, p.status === 'in', 'In'), segBtn(`data-out="${esc(p.id)}"`, p.status === 'out', 'Out'))
     : `<span class="state">${p.status === 'in' ? 'In' : 'Out'}</span>`);
   const limit = me().role === 'Partner' ? 'You can mark only yourself in or out.' : `You can only mark people on the ${esc(floorName(me().floor))}.`;
   const note = d.people.some((p) => !canMark(p)) ? `<p class="help">${limit}</p>` : '';
@@ -411,9 +417,10 @@ function issueItem(i) {
   const urgent = isUrgent(i);
   const l = urgent && leadNow();
   return `<li class="issue${urgent ? ' urgent' : ''}">` +
-    `<div class="top"><span class="kind">${svg(T.icon)}${T.label}</span><span class="sev">${i.sev}</span><span class="place">${esc(i.where)}</span></div>` +
+    `<div class="top"><span class="kind">${svg(T.icon)}${T.label}</span>` +
+    `<span class="sev">${esc(i.sev)}</span><span class="place">${esc(i.where)}</span></div>` +
     `<p>${esc(i.text)}</p>${l ? `<span class="go-to">${tellLead(l)}</span>` : ''}` +
-    `<div class="foot">${by(i.by, time(i.at))}<button class="btn" type="button" data-sort="${i.id}">Mark sorted</button></div></li>`;
+    `<div class="foot">${by(i.by, time(i.at))}<button class="btn" type="button" data-sort="${esc(i.id)}">Mark sorted</button></div></li>`;
 }
 function issuesView(d) {
   return d.issues.length
@@ -423,9 +430,9 @@ function issuesView(d) {
 
 function checkRow(kind, x, can) {
   const got = markOf(kind, x.k);
-  const id = `${kind}:${x.k}`;
+  const id = esc(`${kind}:${x.k}`);
   const ctl = can
-    ? seg(x.t, segBtn(`data-ok="${id}"`, got === 'ok', 'OK'), segBtn(`class="bad" data-problem="${id}"`, got === 'problem', 'Problem'))
+    ? seg(esc(x.t), segBtn(`data-ok="${id}"`, got === 'ok', 'OK'), segBtn(`class="bad" data-problem="${id}"`, got === 'problem', 'Problem'))
     : `<span class="state${got === 'problem' ? ' bad' : ''}">${got === 'ok' ? 'OK' : got === 'problem' ? 'Problem' : 'Not yet'}</span>`;
   return `<li class="row check">${words(x.t, got === 'problem' ? 'Problem: on Floor issues' : x.s)}${ctl}</li>`;
 }
@@ -443,7 +450,7 @@ function checkBlock(kind, may) {
       `<span class="by">Completed by&nbsp;${dot(person(done.by))}${esc(person(done.by).name)}</span></div>`
     : `<div class="status"><b>Not done today</b><small>${left ? `${plural(left, 'check')} to mark` : `All marked. Tap ${C.doneBtn}.`}</small></div>`;
   const warn = nudge === kind && left ? `<p class="err on" role="alert">Mark the ${plural(left, 'check')} still left first.</p>` : '';
-  const foot = can ? `<div class="finish"><button class="btn go wide big" type="button" data-finish="${kind}">${C.doneBtn}</button>${warn}</div>` : '';
+  const foot = can ? `<div class="finish"><button class="btn go wide big" type="button" data-finish="${esc(kind)}">${C.doneBtn}</button>${warn}</div>` : '';
   return `<h2 class="sub">${C.title}</h2>${status}<ul class="list">${rows.join('')}</ul>${foot}`;
 }
 
@@ -467,7 +474,7 @@ function focusKey(el) {
   if (!onScreen(el)) return null;
   if (el.id) return `#${el.id}`;
   const k = FOCUS_KEYS.find((a) => el.hasAttribute(a));
-  return k ? `[${k}="${el.getAttribute(k)}"]` : null;
+  return k ? `[${k}="${CSS.escape(el.getAttribute(k))}"]` : null;
 }
 const refocus = (key) => { const el = key && document.querySelector(key); (el || $('title')).focus({ preventScroll: true }); };
 
@@ -484,7 +491,7 @@ function render() {
     ? '<button class="btn primary" type="button" id="signInBtn">Sign in (practice)</button>'
     : !sec
     ? '<button class="btn add" type="button" data-add="pick">+ Add</button><button class="btn primary" type="button" id="handBtn">Hand over</button>'
-    : sec.add ? `<button class="btn primary" type="button" data-add="${sec.add}">+ Add ${sec.add}</button>` : '';
+    : sec.add ? `<button class="btn primary" type="button" data-add="${esc(sec.add)}">+ Add ${esc(sec.add)}</button>` : '';
   paint(document);
   if (key && !had.isConnected) refocus(key);
   motionAfter(m);
@@ -667,7 +674,7 @@ const optBtn = (attrs, on, label, first = false) =>
 const cancelRow = (label = 'Cancel') => `<div class="actions"><button class="btn wide big" type="button" data-close>${label}</button></div>`;
 const textField = (label, example, what) =>
   `<label class="lbl" for="f-text">${label}</label>` +
-  `<textarea id="f-text" placeholder="${example}" spellcheck="false" autocomplete="off" aria-describedby="f-prompt"></textarea>` +
+  `<textarea id="f-text" maxlength="${MAX_TEXT}" placeholder="${example}" spellcheck="false" autocomplete="off" aria-describedby="f-prompt"></textarea>` +
   '<p class="prompt" id="f-prompt">Never write why someone is off or moved, or anything about health.</p>' +
   '<p class="warn" id="f-warn">This may be health information. Take it out, or take out any names and tap Save again.</p>' +
   `<p class="err" id="f-err">Please type what the ${what} is.</p>` +
@@ -723,7 +730,7 @@ function filterSheet() {
   let t = S.team;
   const teamsHtml = () => optBtn('data-team=""', !t, 'All teams') +
     FLOORS.find((x) => x.id === f).teams.map((n) => optBtn(`data-team="${esc(n)}"`, t === n, esc(n))).join('');
-  const floors = FLOORS.map((x) => optBtn(`data-floor="${x.id}"`, x.id === f, esc(x.name), x.id === f)).join('');
+  const floors = FLOORS.map((x) => optBtn(`data-floor="${esc(x.id)}"`, x.id === f, esc(x.name), x.id === f)).join('');
   openSheet(sheetHead('What do you want to see?', 'Pick your floor, then tap your team to apply it.') +
     `<span class="lbl">Floor</span><div class="opts" id="o-floor">${floors}</div>` +
     `<span class="lbl">Team</span><div class="opts" id="o-team">${teamsHtml()}</div>` +
@@ -833,8 +840,10 @@ const ADD = { pick: addPicker, issue: issueSheet, job: jobSheet, message: messag
 
 function meSheet() {
   let c = me().c;
-  const swatch = (x, n) =>
-    `<button class="swatch" type="button" data-c="${x}" aria-pressed="${x === c}" aria-label="${COLOUR_NAMES[n]}"${x === c ? ' data-first' : ''}></button>`;
+  const swatch = (x, n) => {
+    const on = x === c;
+    return `<button class="swatch" type="button" data-c="${esc(x)}" aria-pressed="${on}" aria-label="${COLOUR_NAMES[n]}"${on ? ' data-first' : ''}></button>`;
+  };
   openSheet(sheetHead('Your colour', 'It shows beside your name on the jobs and notes you add.') +
     `<div class="swatches" id="o-col">${COLOURS.map(swatch).join('')}</div>` +
     saveRow('Use this colour'));
@@ -854,7 +863,7 @@ function meSheet() {
 function signInSheet() {
   const leads = S.people.filter((p) => p.role === 'TL' || p.role === 'TM');
   const row = (p, n) => `<li>${rowBtn({
-    attrs: `data-me="${p.id}"${n ? '' : ' data-first'}`, lead: dot(p), title: esc(p.name),
+    attrs: `data-me="${esc(p.id)}"${n ? '' : ' data-first'}`, lead: dot(p), title: esc(p.name),
     line: `${ROLES[p.role]} · ${p.role === 'TM' ? 'All teams' : esc(p.team)}, ${esc(floorName(p.floor))}`,
   })}</li>`;
   openSheet(sheetHead('Who are you today?', 'Practice only. Everyone here is made up.') +
@@ -1173,7 +1182,8 @@ function holdFirst(fn, msg) {
   tick(b, () => change(fn, msg));
   return true;
 }
-const heldBtn = () => held && $('view').querySelector(`[${held.attr}="${held.id}"]`);
+const heldSel = (attr, id) => `[${attr}="${CSS.escape(id)}"]`;
+const heldBtn = () => held && $('view').querySelector(heldSel(held.attr, held.id));
 function mark(b, on, quiet) {
   const li = b.closest('li');
   b.classList.toggle('ticked', on);
@@ -1188,7 +1198,7 @@ function tick(b, commit) {
   if (attr === 'data-done' && navigator.vibrate && !calm.matches) navigator.vibrate(10);
   if (still()) { commit(); return; }
   flushHold();
-  const live = $('view').querySelector(`[${attr}="${id}"]`);
+  const live = $('view').querySelector(heldSel(attr, id));
   if (!live) return;
   held = { attr, id, commit, timer: setTimeout(flushHold, ms('--dur') + ms('--hold')) };
   mark(live, true, false);
@@ -1198,7 +1208,7 @@ function flushHold() {
   const h = held;
   held = null;
   clearTimeout(h.timer);
-  const live = $('view').querySelector(`[${h.attr}="${h.id}"]`);
+  const live = $('view').querySelector(heldSel(h.attr, h.id));
   leaving = live?.closest('li') ?? null;
   h.commit();
   leaving = null;
