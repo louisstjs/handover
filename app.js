@@ -207,9 +207,11 @@ const issueOrder = (a, b) => Number(isUrgent(b)) - Number(isUrgent(a))
   || TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type)
   || SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev)
   || b.at - a.at;
+/* Only today's messages and today's done jobs: an app left open overnight starts the new day clean */
+const isToday = (t) => dayKey(t) === dayKey();
 function scoped() {
-  const board = S.board.filter(inScope).sort((a, b) => b.at - a.at);
-  const todos = S.todos.filter(inScope);
+  const board = S.board.filter((m) => inScope(m) && isToday(m.at)).sort((a, b) => b.at - a.at);
+  const todos = S.todos.filter((t) => inScope(t) && (!t.done || isToday(t.done.at)));
   const open = todos.filter((t) => !t.done);
   const done = todos.filter((t) => t.done);
   const people = S.people.filter(inScope);
@@ -246,24 +248,32 @@ let nudge = null;
 
 /* ---------- Bridge board upload ----------
    The file is kept in memory only, as the File the phone gave us. Its object URL lives outside S (undo
-   restores S from a copy), is made when the board is drawn and revoked as soon as the file leaves S:
-   on Replace, Remove, Reset, Sign out, a new day, or Undo of an add. Undo of a Remove makes a new URL. */
+   restores S from a copy), is made when the board is drawn and revoked as soon as the upload leaves S:
+   on Replace, Remove, Reset, Sign out, a new day, or Undo of an add. Every upload has a new id, so the URL is
+   kept by id: an Undo of something else keeps it. Undo of a Remove or Replace brings the old id back and makes a new URL. */
 const fileUrls = new Map();
 function fileUrl(u) {
   const had = fileUrls.get(u.id);
-  if (had && had.file === u.file) return had.url;
-  if (had) URL.revokeObjectURL(had.url);
+  if (had) return had.url;
   /* A PDF is opened with its type pinned, so the browser never treats it as a web page */
   const url = URL.createObjectURL(u.type === PDF ? new Blob([u.file], { type: PDF }) : u.file);
-  fileUrls.set(u.id, { file: u.file, url });
+  fileUrls.set(u.id, { url });
   return url;
 }
+/* Called on every redraw: frees the URL of any upload no longer in S */
 function dropUrls() {
+  for (const [id, had] of fileUrls) {
+    if (!S.uploads.some((u) => u.id === id)) {
+      URL.revokeObjectURL(had.url);
+      fileUrls.delete(id);
+    }
+  }
+}
+/* A new day: yesterday's board files leave memory (the next redraw frees their URLs). Messages and done jobs
+   from earlier days stay in S, so Undo still works, but only today's are shown. */
+function rollDay() {
   const today = dayKey();
   if (S.uploads.some((u) => u.day !== today)) S.uploads = S.uploads.filter((u) => u.day === today);
-  for (const [id, had] of fileUrls) {
-    if (!S.uploads.some((u) => u.id === id && u.file === had.file)) { URL.revokeObjectURL(had.url); fileUrls.delete(id); }
-  }
 }
 /* One board per floor or team per day: All teams has its own */
 const todayBoard = () => S.uploads.find((u) => u.floor === S.floor && u.team === S.team && u.day === dayKey()) ?? null;
@@ -1213,10 +1223,21 @@ const installed = matchMedia('(display-mode: standalone)').matches || navigator.
 $('install').hidden = !ios || installed;
 $('installClose').addEventListener('click', () => { $('install').hidden = true; });
 
-/* The service lead changes on the hour: redraw then, and whenever the app comes back on screen */
-function onTheHour() { const t = new Date(); setTimeout(() => { render(); onTheHour(); }, (60 - t.getMinutes()) * 60000 - t.getSeconds() * 1000 + 500); }
+/* The service lead changes on the hour, and the day at midnight: redraw then, and whenever the app comes back on screen */
+function onTheHour() {
+  const t = new Date();
+  setTimeout(() => {
+    rollDay();
+    render();
+    onTheHour();
+  }, (60 - t.getMinutes()) * 60000 - t.getSeconds() * 1000 + 500);
+}
 onTheHour();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  rollDay();
+  render();
+});
 
 /* Offline: the service worker keeps a copy of this app's own files. It never stores anything typed. */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

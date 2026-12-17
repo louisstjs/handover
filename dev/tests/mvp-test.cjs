@@ -185,6 +185,21 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   const l9 = await lc.newPage(); await l9.goto(U); await l9.waitForTimeout(300); await signIn(l9); await l9.click('#leadBtn'); await l9.waitForTimeout(400);
   ok('late hour: Now row visible above the pinned Close bar, page behind not scrolled', await l9.evaluate(() => { const n = document.querySelector('.rota .now').getBoundingClientRect(); const bar = document.querySelector('#sheet .actions').getBoundingClientRect(); return n.bottom <= bar.top + 1 && n.top >= 0 && window.scrollY === 0; }));
   await lc.close();
+  /* Left open overnight: yesterday's messages, done jobs and board file are not shown the next day */
+  {
+    const nc = await b.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: RM ? 'reduce' : 'no-preference' }); await nc.clock.setFixedTime(at(23, 30));
+    const n = await nc.newPage(); await n.goto(U); await n.waitForTimeout(300); await signIn(n);
+    await n.click('[data-go="board"]'); await n.waitForTimeout(300);
+    const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGP8z8DwnwEIGBkZGBgYAAA3BQIA7MJ3AAAAAElFTkSuQmCC', 'base64');
+    await n.setInputFiles('#boardFile', { name: 'board.png', mimeType: 'image/png', buffer: dot }); await n.waitForTimeout(300);
+    ok('overnight: board added late in the day', !!(await n.$('#boardImg')));
+    await n.click('[data-go="home"]'); await n.waitForTimeout(300);
+    const tomorrow = at(0, 30); tomorrow.setDate(tomorrow.getDate() + 1); await nc.clock.setFixedTime(tomorrow);
+    await n.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await n.waitForTimeout(300);
+    ok('overnight: next day shows no old messages or done jobs', (await txt(n, '[data-go="board"] small')) === 'No messages yet' && (await txt(n, '[data-go="todo"] small')) === '4 jobs left · 0 done', await txt(n, '[data-go="todo"] small'));
+    ok('overnight: yesterday\'s board file is gone and its URL freed', await n.evaluate(() => S.uploads.length === 0 && fileUrls.size === 0));
+    await nc.close();
+  }
   const c2 = await b.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: RM ? 'reduce' : 'no-preference' });
   const s1 = await c2.newPage(); await s1.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: false }));
   await s1.goto(U); await s1.waitForTimeout(400); ok('hint shows in iPhone Safari tab', await s1.isVisible('#install'));
@@ -329,6 +344,9 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
     await c.click('#undoBtn'); await c.waitForTimeout(200);
     const u4 = await c.getAttribute('#boardImg', 'src');
     ok('C Undo of Remove puts it back', !!u4 && u4 !== u3);
+    await c.click('#dock [data-add]'); await c.waitForTimeout(300); await c.fill('#f-text', 'Board test message'); await c.click('#f-save'); await c.waitForTimeout(400);
+    await c.click('#undoBtn'); await c.waitForTimeout(200);
+    ok('C Undo of something else keeps the board photo URL', (await c.getAttribute('#boardImg', 'src')) === u4 && !(await c.textContent('#view')).includes('Board test message'));
     // One board per floor/team per day
     await c.goBack(); await c.waitForTimeout(300); await c.click('#changeBtn'); await c.waitForTimeout(300); await c.click('[data-team="Cookshop"]'); await c.waitForTimeout(600);
     await c.click('[data-go="board"]'); await c.waitForTimeout(300);
