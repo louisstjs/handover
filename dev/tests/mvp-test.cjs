@@ -237,6 +237,17 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
     ok('"Undone." says nothing about Undo', (await txt(t, '#toast [role="status"]')) === 'Undone.');
     await tc.close();
   }
+  /* Windows high contrast (forced colours): controls keep borders, the chosen option shows, swatches keep their colour */
+  {
+    const hc = await b.newContext({ viewport: { width: 390, height: 844 }, forcedColors: 'active', reducedMotion: RM ? 'reduce' : 'no-preference' }); await hc.clock.setFixedTime(at(13, 30));
+    const h = await hc.newPage(); await h.goto(U); await h.waitForTimeout(300); await signIn(h);
+    await h.click('#meBtn'); await h.waitForTimeout(400);
+    ok('forced colours: buttons get a real border', await h.evaluate(() => getComputedStyle(document.querySelector('#sheet .btn')).borderTopStyle === 'solid' && getComputedStyle(document.querySelector('#sheet .btn')).borderTopWidth === '2px'));
+    ok('forced colours: colour swatches stay visible in their colours, in a group named Colours', (await h.getByRole('group', { name: 'Colours' }).count()) === 1 && (await h.evaluate(() => { const sw = document.querySelector('.swatch[aria-label="Blue"]'); return getComputedStyle(sw).forcedColorAdjust === 'none' && getComputedStyle(sw).backgroundColor === 'rgb(37, 99, 235)'; })));
+    await h.keyboard.press('Escape'); await h.waitForTimeout(300); await h.click('[data-go="who"]'); await h.waitForTimeout(400);
+    ok('forced colours: the chosen In/Out shows as Highlight', await h.evaluate(() => { const on = document.querySelector('.seg button[aria-pressed="true"]'), off = document.querySelector('.seg button[aria-pressed="false"]'); return getComputedStyle(on).forcedColorAdjust === 'none' && getComputedStyle(on).backgroundColor !== getComputedStyle(off).backgroundColor; }));
+    await hc.close();
+  }
   /* Framed by another site: Pages can't send frame-ancestors, so the app hides itself and takes no clicks */
   {
     const fc = await b.newContext({ viewport: { width: 390, height: 844 } });
