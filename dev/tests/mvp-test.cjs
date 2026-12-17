@@ -114,8 +114,8 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   ok('no storage', await p.evaluate(async () => localStorage.length === 0 && sessionStorage.length === 0 && document.cookie === '' && (await indexedDB.databases()).length === 0));
   // service worker + offline
   await p.evaluate(() => navigator.serviceWorker.ready);
-  const cached = await p.evaluate(async () => (await caches.keys()).join(',') + ' :: ' + (await (await caches.open('handover-v7')).keys()).map((r) => new URL(r.url).pathname).join(','));
-  ok('cache holds only app files', !cached.includes('?') && cached.startsWith('handover-v7 ::') && !cached.includes('blob') && cached.includes('/app.js'), cached);
+  const cached = await p.evaluate(async () => (await caches.keys()).join(',') + ' :: ' + (await (await caches.open('handover-v8')).keys()).map((r) => new URL(r.url).pathname).join(','));
+  ok('cache holds only app files', !cached.includes('?') && cached.startsWith('handover-v8 ::') && !cached.includes('blob') && cached.includes('/app.js'), cached);
   await ctx.setOffline(true); await p.reload(); await p.waitForTimeout(800);
   ok('opens offline (at sign-in)', (await txt(p, 'h1')) === 'Handover');
   const appErrs = errs.slice();
