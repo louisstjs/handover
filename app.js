@@ -555,16 +555,22 @@ function hideToast(force) {
 }
 $('undoBtn').addEventListener('click', () => {
   if (!undoFn) return;
-  undoFn();
-  render();
+  bringingBack(null, () => {
+    undoFn();
+    render();
+  });
   toast('Undone.');
   focusTitle();
 });
 const snap = () => structuredClone(S);
 /* Every change can be undone once. Undo keeps you on the screen you are on, so the screen and Back stay in step. */
 const restore = (before) => { S = { ...before, view: S.view, doneOpen: S.doneOpen }; };
-function change(fn, msg) {
-  if (holdFirst(fn, msg)) return;
+/* hold: the Done or Mark sorted button tapped. The row then holds still for a moment before the change is made (see tick). */
+function change(fn, msg, { hold = null } = {}) {
+  if (hold) {
+    tick(hold, () => change(fn, msg));
+    return;
+  }
   const before = snap();
   fn();
   render();
@@ -945,6 +951,12 @@ document.addEventListener('click', (e) => {
   const t = e.target;
   if (t.closest('.sheet, .toast')) return;
   const el = (sel) => t.closest(sel);
+  /* Opening "Done today" by a tap: its contents fade down into place */
+  const fold = el('#doneGrp summary');
+  if (fold) {
+    if (!fold.parentElement.open) fold.parentElement.classList.add('opening');
+    return;
+  }
   let b;
   if ((b = el('[data-go]'))) { if (b.dataset.go === 'home') goHome(); else go(b.dataset.go); return; }
   if ((b = el('[data-add]'))) { ADD[b.dataset.add](); return; }
@@ -963,12 +975,12 @@ document.addEventListener('click', (e) => {
   /* Each change looks its item up inside change(): Done waits out a hold, and an Undo meanwhile replaces S */
   if ((b = el('[data-done]'))) {
     const id = b.dataset.done;
-    change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = { by: S.me, at: Date.now() }; }, 'Job marked done.');
+    change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = { by: S.me, at: Date.now() }; }, 'Job marked done.', { hold: b });
     return;
   }
   if ((b = el('[data-undone]'))) {
     const id = b.dataset.undone;
-    change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = null; }, 'Job back on the list.');
+    bringingBack(b.closest('li'), () => change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = null; }, 'Job back on the list.'));
     return;
   }
   if ((b = el('[data-in]'))) {
@@ -983,7 +995,7 @@ document.addEventListener('click', (e) => {
   }
   if ((b = el('[data-sort]'))) {
     const id = b.dataset.sort;
-    change(() => { const i = S.issues.find((x) => x.id === id); if (i) i.open = false; }, 'Issue marked sorted.');
+    change(() => { const i = S.issues.find((x) => x.id === id); if (i) i.open = false; }, 'Issue marked sorted.', { hold: b });
     return;
   }
   if ((b = el('[data-ok]'))) {
@@ -1106,25 +1118,20 @@ function keyed() {
 const yOf = (el) => { const r = el.getBoundingClientRect(); return r.height ? r.top : null; };
 const known = (v) => v !== null && v !== undefined;
 
+/* leaving: the row that is about to leave its list, so the redraw can fade it out where it was.
+   restoring: the redraw brings a row back (Undo, Put back), so it is outlined once. Both are set only around that redraw. */
 let leaving = null;
 let restoring = false;
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('#undoBtn, [data-undone]');
-  if (!b) return;
+function bringingBack(li, fn) {
   restoring = true;
-  if (b.matches('[data-undone]')) leaving = b.closest('li');
-  setTimeout(() => { restoring = false; leaving = null; });
-}, true);
-/* Done and Mark sorted: remember which button was tapped, so change() can hold before making the change */
-let tapped = null;
-document.addEventListener('click', (e) => {
-  tapped = e.target.closest('#view [data-done], #view [data-sort]');
-  if (tapped) setTimeout(() => { tapped = null; });
-}, true);
-document.addEventListener('click', (e) => {
-  const s = e.target.closest('#doneGrp summary');
-  if (s && !s.parentElement.open) s.parentElement.classList.add('opening');
-}, true);
+  leaving = li;
+  try {
+    fn();
+  } finally {
+    restoring = false;
+    leaving = null;
+  }
+}
 
 /* Before a redraw: note where every row is, so the redraw can be shown as movement */
 function motionBefore() {
@@ -1199,13 +1206,6 @@ function restored(list) {
    then leaves and the change is made. Tapping the same button again during the hold cancels it.
    Leaving the screen, opening a sheet or ticking another row finishes the hold straight away. */
 let held = null;
-function holdFirst(fn, msg) {
-  const b = tapped;
-  tapped = null;
-  if (!b) return false;
-  tick(b, () => change(fn, msg));
-  return true;
-}
 const heldSel = (attr, id) => `[${attr}="${CSS.escape(id)}"]`;
 const heldBtn = () => held && $('view').querySelector(heldSel(held.attr, held.id));
 function mark(b, on, quiet) {
