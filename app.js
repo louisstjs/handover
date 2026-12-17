@@ -944,90 +944,99 @@ function summarySheet() {
 
 /* ---------- Taps ---------- */
 
+/* What each button does. One click listener looks the button up here: by its id, or by its data attribute. */
+const findIn = (list, id) => list.find((x) => x.id === id);
+const goTo = (view) => (view === 'home' ? goHome() : go(view));
+/* Each change looks its item up inside change(): Done waits out a hold, and an Undo meanwhile replaces S */
+function markDone(id, b) {
+  change(() => { const job = findIn(S.todos, id); if (job) job.done = { by: S.me, at: Date.now() }; }, 'Job marked done.', { hold: b });
+}
+function putBack(id, b) {
+  bringingBack(b.closest('li'), () => change(() => { const job = findIn(S.todos, id); if (job) job.done = null; }, 'Job back on the list.'));
+}
+function markSorted(id, b) {
+  change(() => { const i = findIn(S.issues, id); if (i) i.open = false; }, 'Issue marked sorted.', { hold: b });
+}
+function markInOut(id, status) {
+  const p = person(id);
+  if (canMark(p) && p.status !== status) change(() => { p.status = status; }, `${p.name} marked ${status}.`);
+}
+/* value is "kind:item", e.g. "walk:cables". Problem opens Add issue, filled in; the mark is made when it is saved. */
+function markCheck(value, as) {
+  const [kind, k] = value.split(':');
+  const x = itemOf(kind, k);
+  if (!canCheck() || !x || markOf(kind, k) === as) return;
+  if (as === 'problem') problemSheet(kind, x);
+  else change(() => { needRec(kind).marks[k] = 'ok'; nudge = null; }, `${x.t}: OK.`);
+}
+function finishCheck(kind) {
+  if (!canCheck()) return;
+  if (checksLeft(kind)) {
+    nudge = kind;
+    render();
+    return;
+  }
+  const now = Date.now();
+  change(() => { needRec(kind).done = { by: S.me, at: now }; }, `${CHECKS[kind].short} done at ${time(now)}.`);
+}
+const pickBoardFile = () => $('boardFile').click();
+function openBoard() {
+  const u = todayBoard();
+  if (u) window.open(fileUrl(u), '_blank', 'noopener');
+}
+function removeBoard() {
+  const u = todayBoard();
+  boardMsg = '';
+  if (u) change(() => { S.uploads = S.uploads.filter((x) => x.id !== u.id); }, 'Board removed.');
+}
+
+const BY_ID = new Map(Object.entries({
+  changeBtn: filterSheet, handBtn: summarySheet, meBtn: meSheet, leadBtn: rotaSheet,
+  signInBtn: signInSheet, signOutBtn: signOut, resetBtn: resetData,
+  boardAdd: pickBoardFile, boardReplace: pickBoardFile, boardOpen: openBoard, boardRemove: removeBoard,
+}));
+/* The action gets the attribute's value and the button */
+const BY_DATA = [
+  ['data-go', goTo],
+  ['data-add', (what) => ADD[what]()],
+  ['data-done', markDone],
+  ['data-undone', putBack],
+  ['data-sort', markSorted],
+  ['data-in', (id) => markInOut(id, 'in')],
+  ['data-out', (id) => markInOut(id, 'out')],
+  ['data-ok', (value) => markCheck(value, 'ok')],
+  ['data-problem', (value) => markCheck(value, 'problem')],
+  ['data-finish', finishCheck],
+];
+
 /* After a list moves, taps on it are ignored this long, so a quick second tap can't land on the row that slid under the finger */
 const TAP_GUARD_MS = 400;
 let calmUntil = 0;
 document.addEventListener('click', (e) => {
   const t = e.target;
   if (t.closest('.sheet, .toast')) return;
-  const el = (sel) => t.closest(sel);
   /* Opening "Done today" by a tap: its contents fade down into place */
-  const fold = el('#doneGrp summary');
+  const fold = t.closest('#doneGrp summary');
   if (fold) {
     if (!fold.parentElement.open) fold.parentElement.classList.add('opening');
     return;
   }
-  let b;
-  if ((b = el('[data-go]'))) { if (b.dataset.go === 'home') goHome(); else go(b.dataset.go); return; }
-  if ((b = el('[data-add]'))) { ADD[b.dataset.add](); return; }
-  if (el('#changeBtn')) { filterSheet(); return; }
-  if (el('#handBtn')) { summarySheet(); return; }
-  if (el('#meBtn')) { meSheet(); return; }
-  if (el('#leadBtn')) { rotaSheet(); return; }
-  if (el('#signInBtn')) { signInSheet(); return; }
-  if (el('#signOutBtn')) { signOut(); return; }
-  if (el('#resetBtn')) { resetData(); return; }
+  const byId = BY_ID.get(t.closest('button[id]')?.id);
+  if (byId) {
+    byId();
+    return;
+  }
   /* A quick second tap would land on the next row's button as the list redraws: ignore it */
-  if (el(LEAVE_SEL)) {
+  if (t.closest(LEAVE_SEL)) {
     if (performance.now() < calmUntil) return;
     calmUntil = performance.now() + TAP_GUARD_MS;
   }
-  /* Each change looks its item up inside change(): Done waits out a hold, and an Undo meanwhile replaces S */
-  if ((b = el('[data-done]'))) {
-    const id = b.dataset.done;
-    change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = { by: S.me, at: Date.now() }; }, 'Job marked done.', { hold: b });
-    return;
-  }
-  if ((b = el('[data-undone]'))) {
-    const id = b.dataset.undone;
-    bringingBack(b.closest('li'), () => change(() => { const job = S.todos.find((x) => x.id === id); if (job) job.done = null; }, 'Job back on the list.'));
-    return;
-  }
-  if ((b = el('[data-in]'))) {
-    const p = person(b.dataset.in);
-    if (canMark(p) && p.status !== 'in') change(() => { p.status = 'in'; }, `${p.name} marked in.`);
-    return;
-  }
-  if ((b = el('[data-out]'))) {
-    const p = person(b.dataset.out);
-    if (canMark(p) && p.status !== 'out') change(() => { p.status = 'out'; }, `${p.name} marked out.`);
-    return;
-  }
-  if ((b = el('[data-sort]'))) {
-    const id = b.dataset.sort;
-    change(() => { const i = S.issues.find((x) => x.id === id); if (i) i.open = false; }, 'Issue marked sorted.', { hold: b });
-    return;
-  }
-  if ((b = el('[data-ok]'))) {
-    const [kind, k] = b.dataset.ok.split(':');
-    const x = itemOf(kind, k);
-    if (canCheck() && x && markOf(kind, k) !== 'ok') change(() => { needRec(kind).marks[k] = 'ok'; nudge = null; }, `${x.t}: OK.`);
-    return;
-  }
-  if ((b = el('[data-problem]'))) {
-    const [kind, k] = b.dataset.problem.split(':');
-    const x = itemOf(kind, k);
-    if (canCheck() && x && markOf(kind, k) !== 'problem') problemSheet(kind, x);
-    return;
-  }
-  if ((b = el('[data-finish]'))) {
-    const kind = b.dataset.finish;
-    if (!canCheck()) return;
-    if (checksLeft(kind)) { nudge = kind; render(); return; }
-    const now = Date.now();
-    change(() => { needRec(kind).done = { by: S.me, at: now }; }, `${CHECKS[kind].short} done at ${time(now)}.`);
-    return;
-  }
-  if (el('#boardAdd, #boardReplace')) { $('boardFile').click(); return; }
-  if (el('#boardOpen')) {
-    const u = todayBoard();
-    if (u) window.open(fileUrl(u), '_blank', 'noopener');
-    return;
-  }
-  if (el('#boardRemove')) {
-    const u = todayBoard();
-    boardMsg = '';
-    if (u) change(() => { S.uploads = S.uploads.filter((x) => x.id !== u.id); }, 'Board removed.');
+  for (const [attr, act] of BY_DATA) {
+    const b = t.closest(`[${attr}]`);
+    if (b) {
+      act(b.getAttribute(attr), b);
+      return;
+    }
   }
 });
 
