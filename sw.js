@@ -25,8 +25,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   /* Only this app's own http(s) files. A board photo or PDF is a blob: URL held in memory and is never stored here. */
-  if (req.method !== 'GET' || !/^https?:$/.test(new URL(req.url).protocol) || new URL(req.url).origin !== self.location.origin) return;
   const url = new URL(req.url);
+  if (req.method !== 'GET' || !/^https?:$/.test(url.protocol) || url.origin !== self.location.origin) return;
   url.search = '';
   const key = url.href;
   e.respondWith(fetch(req, { cache: 'no-cache' })
