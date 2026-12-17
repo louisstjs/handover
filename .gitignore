@@ -1,0 +1,9 @@
+# Dev tooling (dev/) installs here; never commit it.
+node_modules/
+# Test output
+test-results/
+handover-shots/
+*.log
+# OS clutter
+.DS_Store
+Thumbs.db
