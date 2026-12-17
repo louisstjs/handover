@@ -147,6 +147,10 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   ok('Back from Home after sign-in does not return to sign-in', (await txt(r, 'h1')) === '2nd floor · Linens');
   await r.click('#resetBtn'); await r.waitForTimeout(200); await r.click('#undoBtn'); await r.waitForTimeout(200);
   ok('reset can be undone', (await txt(r, 'h1')) === '2nd floor · Linens' && (await r.textContent('[data-go="todo"] small')) === '4 jobs left · 2 done');
+  await r.click('#resetBtn'); await r.waitForTimeout(200); await r.click('[data-go="todo"]'); await r.waitForTimeout(300); await r.click('#undoBtn'); await r.waitForTimeout(200);
+  ok('Undo of Reset keeps you on the screen you are on, in step with Back', (await txt(r, 'h1')) === 'To do' && (await r.evaluate(() => history.state.view)) === 'todo');
+  await r.goBack(); await r.waitForTimeout(300);
+  ok('and one Back then returns Home with the data put back', (await txt(r, 'h1')) === '2nd floor · Linens' && (await r.textContent('[data-go="todo"] small')) === '4 jobs left · 2 done');
   await r.click('#dock [data-add="pick"]'); await r.waitForTimeout(300); await r.click('[data-pick="issue"]'); await r.waitForTimeout(300);
   await r.click('[data-sev="Low"]'); await r.click('[data-type="recall"]');
   ok('chosen urgency kept when type changes', (await r.getAttribute('[data-sev="Low"]', 'aria-pressed')) === 'true');

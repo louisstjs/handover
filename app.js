@@ -433,13 +433,14 @@ $('undoBtn').addEventListener('click', () => {
   $('title').focus({ preventScroll: true });
 });
 const snap = () => structuredClone(S);
-/* Every change can be undone once. Undo keeps you on the screen you are on. */
+/* Every change can be undone once. Undo keeps you on the screen you are on, so the screen and Back stay in step. */
+const restore = (before) => { S = { ...before, view: S.view, doneOpen: S.doneOpen }; };
 function change(fn, msg) {
   if (holdFirst(fn, msg)) return;
   const before = snap();
   fn();
   render();
-  toast(msg, () => { S = { ...before, view: S.view, doneOpen: S.doneOpen }; });
+  toast(msg, () => restore(before));
 }
 
 /* ---------- Sheets ---------- */
@@ -693,7 +694,7 @@ document.addEventListener('click', (e) => {
   if (el('#leadBtn')) { rotaSheet(); return; }
   if (el('#signInBtn')) { signInSheet(); return; }
   if (el('#signOutBtn')) { S = seed(); signedIn = false; history.replaceState({ view: 'home' }, ''); render(); toast('Signed out. Practice data cleared.'); $('title').focus({ preventScroll: true }); return; }
-  if (el('#resetBtn')) { const before = snap(); S = { ...seed(), view: S.view, me: S.me, floor: S.floor, team: S.team }; render(); toast('Practice data reset.', () => { S = before; }); return; }
+  if (el('#resetBtn')) { const before = snap(); S = { ...seed(), view: S.view, me: S.me, floor: S.floor, team: S.team }; render(); toast('Practice data reset.', () => restore(before)); return; }
   /* A quick second tap would land on the next row's button as the list redraws: ignore it */
   if (el('[data-done], [data-undone], [data-sort]')) {
     if (performance.now() < calmUntil) return;
