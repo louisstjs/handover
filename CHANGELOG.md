@@ -2,6 +2,11 @@
 
 Each release changes `CACHE` in `sw.js`, so installed copies take the new files together.
 
+## v9
+
+**Fixed**
+- On a laptop or other wide screen, pop-up sheets and messages spread across the whole window while the app stayed phone-width. They now line up with the app column, and the bottom button bar, which sat 40px right of centre, does too. Phones held upright are unchanged.
+
 ## v8
 
 Senior-developer review fixes. Nothing new to learn: the screens look and work as before, except where listed.

@@ -114,8 +114,8 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
   ok('no storage', await p.evaluate(async () => localStorage.length === 0 && sessionStorage.length === 0 && document.cookie === '' && (await indexedDB.databases()).length === 0));
   // service worker + offline
   await p.evaluate(() => navigator.serviceWorker.ready);
-  const cached = await p.evaluate(async () => (await caches.keys()).join(',') + ' :: ' + (await (await caches.open('handover-v8')).keys()).map((r) => new URL(r.url).pathname).join(','));
-  ok('cache holds only app files', !cached.includes('?') && cached.startsWith('handover-v8 ::') && !cached.includes('blob') && cached.includes('/app.js'), cached);
+  const cached = await p.evaluate(async () => (await caches.keys()).join(',') + ' :: ' + (await (await caches.open('handover-v9')).keys()).map((r) => new URL(r.url).pathname).join(','));
+  ok('cache holds only app files', !cached.includes('?') && cached.startsWith('handover-v9 ::') && !cached.includes('blob') && cached.includes('/app.js'), cached);
   await ctx.setOffline(true); await p.reload(); await p.waitForTimeout(800);
   ok('opens offline (at sign-in)', (await txt(p, 'h1')) === 'Handover');
   const appErrs = errs.slice();
@@ -427,6 +427,21 @@ const signIn = async (pg, id = 'p1') => { await pg.click('#signInBtn'); await pg
     ok('C no CSP violations', (await c.evaluate(() => (window.__csp || []).length)) === 0, JSON.stringify(await c.evaluate(() => window.__csp)));
     ok('C no errors', cErr.length === 0, JSON.stringify(cErr));
     await cc.close();
+  }
+  /* Laptop width: the bottom bar, the sheet and the toast line up with the phone-width column */
+  {
+    const wc = await b.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const w = await wc.newPage(); await w.goto(U); await w.waitForTimeout(300); await signIn(w);
+    await w.click('[data-go="todo"]'); await w.waitForTimeout(300);
+    await w.click('[data-done="t1"]'); await w.waitForTimeout(HOLD + 200);
+    const edges = async (s) => { const r = await w.locator(s).boundingBox(); return [Math.round(r.x), Math.round(r.x + r.width)]; };
+    const col = await edges('#view'), dock = await edges('#dock'), toast = await edges('#toast');
+    ok('W laptop: bottom bar lines up with the app column', col.join() === dock.join(), JSON.stringify([col, dock]));
+    ok('W laptop: message sits inside the column, 12px in', toast[0] === col[0] + 12 && toast[1] === col[1] - 12, JSON.stringify(toast));
+    await w.click('#dock [data-add="job"]'); await w.waitForTimeout(400);
+    const sheet = await edges('#sheet');
+    ok('W laptop: sheet lines up with the app column', col.join() === sheet.join(), JSON.stringify([col, sheet]));
+    await wc.close();
   }
   await b.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
