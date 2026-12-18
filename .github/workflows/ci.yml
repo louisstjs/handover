@@ -1,0 +1,97 @@
+# Checks for the Handover practice app. Runs on every push and pull request.
+# The app is plain files at the repository root (served by GitHub Pages). All tooling lives in dev/.
+# Based on the earlier security CI draft: same pinned actions, same gitleaks check, plus the browser tests.
+#
+# Every third-party action is pinned to a full commit SHA (tag in the trailing comment), copied from that draft:
+#   actions/checkout   v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
+#   actions/setup-node v7.2.0  8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+# If this file cannot be pushed (it needs the GitHub "workflows" permission), nothing else breaks:
+# run `npm ci && npx playwright install chromium && npm run check` in dev/ before each release instead.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI_DIR: dev
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dev
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dev/package-lock.json
+
+      - name: Client still has zero runtime dependencies
+        working-directory: .
+        run: |
+          if ls package.json package-lock.json node_modules vendor lib 2>/dev/null | grep -q .; then
+            echo "::error::Runtime dependency files found at the app root. Tooling belongs in dev/."
+            exit 1
+          fi
+
+      - name: Install dev tools from the lockfile (no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Lint (ESLint, Stylelint)
+        run: npm run lint
+
+      - name: CSP has not been weakened
+        run: npm run csp
+
+      - name: Install headless Chromium for the pinned Playwright version
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+
+      - name: Security smoke check (CSP violations, storage, cross-origin requests, offline shell)
+        run: npm run smoke
+
+      - name: Browser tests (normal and reduced motion)
+        run: npm test
+
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download gitleaks and verify its checksum
+        run: |
+          set -euo pipefail
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan git history and working tree for secrets
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .
+          "$RUNNER_TEMP/gitleaks" dir --redact --no-banner --exit-code 1 .
